@@ -13,7 +13,10 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
-        '@tarojs/taro': path.resolve(__dirname, './src/services/taro-shim.js')
+        '@tarojs/taro': path.resolve(__dirname, './src/services/taro-shim.js'),
+        'assets': path.resolve(__dirname, './src/assets'),
+        'components': path.resolve(__dirname, './src/components'),
+        'pages': path.resolve(__dirname, './src/pages'),
       },
     },
     server: {
@@ -28,6 +31,7 @@ export default defineConfig(() => {
           main: path.resolve(__dirname, 'index.html'),
           web: path.resolve(__dirname, 'web.html'),
           mobile: path.resolve(__dirname, 'mobile.html'),
+          admin: path.resolve(__dirname, 'admin.html'),
         },
       },
     },

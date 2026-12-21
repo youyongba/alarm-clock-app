@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Terminal,
   Globe,
@@ -12,10 +12,14 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Lock,
 } from 'lucide-react';
+import { getDisplayBackendBaseUrl } from '@/services/api.js';
+import { subscribeAuth } from '@/services/auth.js';
 
 /**
  * 移动端开发者与 WSS 连接调试面板
+ * - 严禁硬编码全局共享 Token；仅当登录且处于付费有效期内时展示用户专属 webhookToken
  * @param {object} props
  * @param {string} props.customWsUrl 当前 WebSocket 地址
  * @param {(url: string) => void} props.onUpdateWsUrl 更新 WebSocket 地址
@@ -25,31 +29,40 @@ export default function DevPanel({ customWsUrl, onUpdateWsUrl }) {
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copiedCloudCurl, setCopiedCloudCurl] = useState(false);
   const [localUrlInput, setLocalUrlInput] = useState(customWsUrl);
+  const [currentUser, setCurrentUser] = useState(null);
 
-  const localCurlCommand = `curl -X POST http://localhost:3001/webhook/ring \\
-  -H "Content-Type: application/json" \\
-  -H "X-Webhook-Token: dev-token" \\
-  -d '{"message": "测试响铃：构建成功！", "durationMs": 4000}'`;
+  useEffect(() => {
+    const unsubscribe = subscribeAuth((user) => {
+      setCurrentUser(user);
+    });
+    return unsubscribe;
+  }, []);
 
-  const cloudCurlCommand = `curl -X POST https://ais-dev-qg27xsixd57abfoxwf5fav-665504981051.asia-east1.run.app/webhook/ring \\
+  const backendBaseUrl = getDisplayBackendBaseUrl();
+  const isPaidUser = Boolean(currentUser?.isPaid && currentUser?.webhookToken);
+  const tokenPlaceholder = isPaidUser ? currentUser.webhookToken : '<请先登录并开通付费会员获取专属Token>';
+
+  const localCurlCommand = `curl -X POST ${backendBaseUrl}/webhook/ring \\
   -H "Content-Type: application/json" \\
-  -H "X-Webhook-Token: dev-token" \\
-  -d '{"message": "云端线上响铃触发：请立刻查收！", "durationMs": 4000}'`;
+  -H "X-Webhook-Token: ${tokenPlaceholder}" \\
+  -d '{"eventId": "local-${Date.now().toString().slice(-4)}", "message": "测试响铃：构建成功！", "durationMs": 4000}'`;
+
+  const cloudCurlCommand = `curl -X POST ${backendBaseUrl}/webhook/tradingview \\
+  -H "Content-Type: application/json" \\
+  -d '{"token": "${tokenPlaceholder}", "ticker": "BTCUSDT", "action": "buy", "message": "策略触发响铃"}'`;
 
   const copyLocalCurl = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(localCurlCommand);
-      setCopiedCurl(true);
-      setTimeout(() => setCopiedCurl(false), 2000);
-    }
+    if (!isPaidUser || !navigator.clipboard) return;
+    navigator.clipboard.writeText(localCurlCommand);
+    setCopiedCurl(true);
+    setTimeout(() => setCopiedCurl(false), 2000);
   };
 
   const copyCloudCurl = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(cloudCurlCommand);
-      setCopiedCloudCurl(true);
-      setTimeout(() => setCopiedCloudCurl(false), 2000);
-    }
+    if (!isPaidUser || !navigator.clipboard) return;
+    navigator.clipboard.writeText(cloudCurlCommand);
+    setCopiedCloudCurl(true);
+    setTimeout(() => setCopiedCloudCurl(false), 2000);
   };
 
   const handleUpdate = (e) => {
@@ -68,7 +81,7 @@ export default function DevPanel({ customWsUrl, onUpdateWsUrl }) {
         >
           <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
             <Terminal className="w-4 h-4 text-[#E74C3C]" />
-            <span>云端 WSS 地址说明、跨平台测试与 Webhook 命令</span>
+            <span>WSS 连接配置与 Webhook 接口调试说明</span>
           </div>
           <button
             type="button"
@@ -81,41 +94,41 @@ export default function DevPanel({ customWsUrl, onUpdateWsUrl }) {
 
         {showDevPanel && (
           <div className="mt-4 pt-4 border-t border-red-50 text-xs text-gray-600 space-y-4">
-            {/* 云端 WSS 实时通道地址说明 */}
-            <div className="p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-xl text-blue-950 space-y-1.5">
-              <div className="flex items-center gap-1.5 font-bold text-blue-900">
-                <Globe className="w-4 h-4 shrink-0 text-blue-600" />
-                <span>关于云端 WSS 实时通道地址解析：</span>
+            {/* 架构与付费鉴权说明 */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 space-y-1.5">
+              <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                {!isPaidUser && <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                <span>Webhook 仅对有效付费会员开放（Base 主网 USDC）</span>
               </div>
-              <div className="text-[11px] font-mono break-all text-blue-800 bg-blue-100/60 p-2 rounded-lg border border-blue-200">
-                wss://ais-dev-qg27xsixd57abfoxwf5fav-665504981051.asia-east1.run.app/ws
-              </div>
-              <p className="text-[11px] leading-relaxed text-blue-900/90">
-                <strong>这个地址是当前在线应用的「安全加密 WebSocket 实时广播通道」</strong>。当您在手机或电脑浏览器中打开该页面时，前端会自动向该地址发起持久长连接。外部系统或您的脚本只要调用下面的线上 Webhook 接口，该服务便会通过此 WSS 通道瞬间将响铃指令推送到您的设备。
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {isPaidUser
+                  ? '您当前处于付费会员有效期内，下方命令已自动填入您的专属 X-Webhook-Token，可直接用于外部脚本或 TradingView Alert 调用。'
+                  : '请前往底部「我的」标签页登录并在 Base 主网通过 USDC.transfer 开通会员，开通后即可获取专属 Token 并解锁全部 Webhook 接口。'}
               </p>
             </div>
 
-            {/* 云端线上环境远程触发 curl */}
+            {/* TradingView Webhook 示例 */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="font-semibold text-gray-700 flex items-center gap-1">
                   <Globe className="w-3.5 h-3.5 text-blue-600" />
-                  公网远程触发测试:
+                  TradingView 警报联动示例:
                 </span>
                 <button
                   type="button"
+                  disabled={!isPaidUser}
                   onClick={copyCloudCurl}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-medium transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   {copiedCloudCurl ? (
                     <>
                       <Check className="w-3 h-3 text-emerald-600" />
-                      已复制线上
+                      已复制
                     </>
                   ) : (
                     <>
                       <Copy className="w-3 h-3" />
-                      复制线上命令
+                      {isPaidUser ? '复制命令' : '需开通付费'}
                     </>
                   )}
                 </button>
@@ -125,27 +138,28 @@ export default function DevPanel({ customWsUrl, onUpdateWsUrl }) {
               </pre>
             </div>
 
-            {/* 本地环境 3001 curl 测试命令 */}
+            {/* 通用 Webhook 触发命令 */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="font-semibold text-gray-700 flex items-center gap-1">
                   <Bell className="w-3.5 h-3.5 text-[#E74C3C]" />
-                  本机开发触发测试 (localhost:3001):
+                  共用后端触发测试 ({backendBaseUrl}):
                 </span>
                 <button
                   type="button"
+                  disabled={!isPaidUser}
                   onClick={copyLocalCurl}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-medium transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   {copiedCurl ? (
                     <>
                       <Check className="w-3 h-3 text-emerald-600" />
-                      已复制本地
+                      已复制
                     </>
                   ) : (
                     <>
                       <Copy className="w-3 h-3" />
-                      复制本地命令
+                      {isPaidUser ? '复制命令' : '需开通付费'}
                     </>
                   )}
                 </button>
@@ -169,7 +183,7 @@ export default function DevPanel({ customWsUrl, onUpdateWsUrl }) {
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 bg-[#E74C3C] text-white rounded-lg text-xs font-semibold hover:bg-[#C0392B] transition cursor-pointer"
+                className="px-3 py-1.5 bg-[#E74C3C] text-white rounded-lg text-xs font-semibold hover:bg-[#C0392B] transition cursor-pointer whitespace-nowrap"
               >
                 重连
               </button>

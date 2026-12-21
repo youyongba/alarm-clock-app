@@ -14,10 +14,10 @@ $color-sky: #2980b9;
   min-height: 100vh;
   min-height: 100dvh;
   background: radial-gradient(circle at 50% 0%, #ffffff 0%, #fff4ec 50%, #ffece4 100%);
-  padding-top: env(safe-area-inset-top, 16px);
-  padding-bottom: env(safe-area-inset-bottom, 24px);
-  padding-left: env(safe-area-inset-left, 16px);
-  padding-right: env(safe-area-inset-right, 16px);
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
 }
 
 /* 按钮通用按压微缩放动效 */

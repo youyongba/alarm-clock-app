@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B5B" />
+      <stop offset="55%" stop-color="#E74C3C" />
+      <stop offset="100%" stop-color="#C0392B" />
+    </linearGradient>
+    <radialGradient id="tomatoGrad" cx="42%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#FFEBE6" stop-opacity="0.95" />
+    </radialGradient>
+    <linearGradient id="leafGrad" x1="200" y1="100" x2="312" y2="175" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2ECC71" />
+      <stop offset="100%" stop-color="#27AE60" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <circle cx="256" cy="256" r="210" fill="white" fill-opacity="0.07" />
+  <!-- 顶部绿叶 -->
+  <path d="M256 156 C230 105, 175 102, 165 138 C188 158, 224 162, 256 156 Z" fill="url(#leafGrad)" />
+  <path d="M256 156 C282 105, 337 102, 347 138 C324 158, 288 162, 256 156 Z" fill="url(#leafGrad)" />
+  <path d="M256 158 C248 112, 260 92, 266 96 C272 102, 264 134, 256 158 Z" fill="#1E8449" />
+  <!-- 番茄钟主体 -->
+  <path d="M256 154 C172 154, 118 206, 118 282 C118 358, 176 404, 256 404 C336 404, 394 358, 394 282 C394 206, 340 154, 256 154 Z" fill="url(#tomatoGrad)" />
+  <!-- 时钟刻度与指针 / 响铃核心 -->
+  <circle cx="256" cy="282" r="76" stroke="#E74C3C" stroke-width="14" stroke-opacity="0.16" />
+  <path d="M256 206 A76 76 0 1 1 190 320" stroke="#E74C3C" stroke-width="14" stroke-linecap="round" />
+  <path d="M256 238 V284 L290 304" stroke="#C0392B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="256" cy="284" r="9" fill="#E74C3C" />
+  <!-- 响铃声波弧线 -->
+  <path d="M378 162 C398 180, 410 205, 412 232" stroke="white" stroke-width="12" stroke-linecap="round" stroke-opacity="0.88" />
+  <path d="M134 162 C114 180, 102 205, 100 232" stroke="white" stroke-width="12" stroke-linecap="round" stroke-opacity="0.88" />
+</svg>

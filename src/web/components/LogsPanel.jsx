@@ -6,6 +6,8 @@
 import React, { useState } from 'react';
 import { History, Trash2, Search, Filter, ShieldAlert, CheckCircle2, RefreshCw } from 'lucide-react';
 import Taro from '@tarojs/taro';
+import { apiUrl } from '@/services/api.js';
+import { formatTradingViewMetaLine } from '@/utils/tradingview-logic.js';
 
 /**
  * Webhook 调用与审计日志模块
@@ -22,7 +24,7 @@ export default function LogsPanel({ logs = [], onRefresh, onClear }) {
   const handleClearLogs = async () => {
     setIsClearing(true);
     try {
-      const res = await fetch('/api/webhook/logs', { method: 'DELETE' });
+      const res = await fetch(apiUrl('/api/webhook/logs'), { method: 'DELETE' });
       if (res.ok) {
         Taro.showToast({ title: '日志已全部清空', icon: 'success' });
         if (onClear) onClear();
@@ -40,12 +42,14 @@ export default function LogsPanel({ logs = [], onRefresh, onClear }) {
   const filteredLogs = logs.filter((log) => {
     if (filterType === 'broadcasted' && log.status !== 'broadcasted') return false;
     if (filterType === 'deduplicated' && log.status !== 'deduplicated') return false;
+    if (filterType === 'payment_required' && log.status !== 'payment_required') return false;
     if (searchQuery.trim()) {
       const query = searchQuery.trim().toLowerCase();
       const matchMsg = (log.message || '').toLowerCase().includes(query);
       const matchEvent = (log.eventId || '').toLowerCase().includes(query);
       const matchSource = (log.source || '').toLowerCase().includes(query);
-      return matchMsg || matchEvent || matchSource;
+      const matchMeta = formatTradingViewMetaLine(log.meta).toLowerCase().includes(query);
+      return matchMsg || matchEvent || matchSource || matchMeta;
     }
     return true;
   });
@@ -100,6 +104,17 @@ export default function LogsPanel({ logs = [], onRefresh, onClear }) {
             >
               去重拦截
             </button>
+            <button
+              type="button"
+              onClick={() => setFilterType('payment_required')}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                filterType === 'payment_required'
+                  ? 'bg-white text-rose-600 shadow-2xs font-bold'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              未付费拦截
+            </button>
           </div>
 
           {/* 搜索框 */}
@@ -108,8 +123,9 @@ export default function LogsPanel({ logs = [], onRefresh, onClear }) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索事件 / 消息..."
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-medium text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#E74C3C] w-40 sm:w-48"
+              placeholder="搜索事件 / 标的 / 消息..."
+              aria-label="搜索调用日志"
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-medium text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#E74C3C] w-44 sm:w-52"
             />
             <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
@@ -151,45 +167,60 @@ export default function LogsPanel({ logs = [], onRefresh, onClear }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-sans">
-              {filteredLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-red-50/20 transition">
-                  <td className="px-5 py-3 font-mono text-[11px] text-gray-500 whitespace-nowrap">
-                    {new Date(log.timestamp).toLocaleTimeString()}
-                  </td>
-                  <td className="px-5 py-3 font-mono font-bold text-gray-800 text-[11px] whitespace-nowrap">
-                    {log.eventId}
-                  </td>
-                  <td className="px-5 py-3">
-                    <span className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-medium text-[11px]">
+              {filteredLogs.map((log) => {
+                const metaLine = formatTradingViewMetaLine(log.meta);
+                const statusLabel =
+                  log.status === 'broadcasted'
+                    ? '广播成功'
+                    : log.status === 'deduplicated'
+                      ? '去重拦截'
+                      : log.status === 'payment_required'
+                        ? '未付费拦截'
+                        : log.status === 'unauthorized'
+                          ? '鉴权失败'
+                          : log.status;
+                const statusTone =
+                  log.status === 'broadcasted'
+                    ? 'text-emerald-700'
+                    : log.status === 'deduplicated'
+                      ? 'text-amber-700'
+                      : 'text-rose-700';
+
+                return (
+                  <tr key={log.id} className="hover:bg-gray-50/70 transition">
+                    <td className="px-5 py-3 font-mono tabular-nums text-[11px] text-gray-500 whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </td>
+                    <td className="px-5 py-3 font-mono font-semibold text-gray-800 text-[11px] whitespace-nowrap">
+                      {log.eventId}
+                    </td>
+                    <td className="px-5 py-3 text-[11px] font-medium text-gray-700 whitespace-nowrap">
                       {log.source || 'external'}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 font-medium text-gray-900 max-w-xs truncate">
-                    {log.message}
-                  </td>
-                  <td className="px-5 py-3 font-mono text-[11px] text-gray-500 whitespace-nowrap">
-                    {Math.round((log.durationMs || 4000) / 1000)}s · {log.sound || 'ring'}
-                  </td>
-                  <td className="px-5 py-3 font-bold font-mono text-[#E74C3C]">
-                    {log.clientsNotified ?? 0} 台
-                  </td>
-                  <td className="px-5 py-3 text-right whitespace-nowrap">
-                    {log.status === 'broadcasted' ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
-                        广播成功
-                      </span>
-                    ) : log.status === 'deduplicated' ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold text-[10px] border border-amber-200">
-                        幂等去重拦截
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold text-[10px] border border-rose-200">
-                        {log.status}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-5 py-3 max-w-sm">
+                      <div className="font-medium text-gray-900 truncate" title={log.message}>
+                        {metaLine && typeof log.message === 'string'
+                          ? log.message.replace(/^\[[^\]]+\]\s*/, '') || log.message
+                          : log.message}
+                      </div>
+                      {metaLine && (
+                        <div className="font-mono tabular-nums text-[11px] text-gray-500 mt-0.5 truncate">
+                          {metaLine}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 font-mono tabular-nums text-[11px] text-gray-500 whitespace-nowrap">
+                      {Math.round((log.durationMs || 4000) / 1000)}s · {log.sound || 'ring'}
+                    </td>
+                    <td className="px-5 py-3 font-semibold font-mono tabular-nums text-gray-800 whitespace-nowrap">
+                      {log.clientsNotified ?? 0} 台
+                    </td>
+                    <td className={`px-5 py-3 text-right whitespace-nowrap text-xs font-semibold ${statusTone}`}>
+                      {statusLabel}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

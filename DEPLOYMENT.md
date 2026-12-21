@@ -24,74 +24,62 @@
 
 ---
 
-## 一、项目架构与解耦设计
+## 一、项目架构与解耦设计：双项目工程，共用同一个后端
 
-本项目采用**前端页面解耦**与**后端服务模块化**架构：
+本项目明确拆分为 **两个前端项目 + 一个共用后端**：
 
-1. **页面与业务解耦**：
-   - 移动端 App（专注番茄钟、定点闹钟、打卡计数、骑行热量、移动端个人中心）完全隔离在 `src/mobile/` 下。
-   - Web / PC 控制台（WebSocket 设备大盘、Webhook 模拟触发器、调用审计日志、多语言代码生成、Token 管理）完全隔离在 `src/web/` 下。
-   - 顶层由 `src/pages/index/index.jsx` 路由中心根据用户访问设备或 URL 路径实现平滑分发与一键互切。
-2. **多页面静态入口**：
-   - `index.html`：自适应双端主入口。
-   - `mobile.html`：纯移动端独立宿主页。
-   - `web.html`：纯 Web 控制台独立宿主页。
-3. **服务端解耦分发**：
-   - `server.js`：单端口全栈主服务（集成 Vite 开发中间件、HTTP API、静态资源托管与 WebSocket 广播）。
-   - `server/server-mobile.js`：专用于移动端独立起动和部署的服务实例。
-   - `server/server-web.js`：专用于 Web 控制台独立起动和部署的服务实例。
+1. **【项目一：Web 前端 + 共用后端】（根目录工程）**
+   - **项目定位**：Web PC 控制台前端与核心后端处于**同一个项目**中，统一部署运维。
+   - **共用后端能力**：提供全套 REST API（`POST /webhook/ring`、`GET /health`、`/api/webhook/*`、`/api/auth/*`）以及唯一的全局 WebSocket 广播服务（`/ws`），同时服务于 Web 前端和 Mobile 前端（已开启 CORS 支持跨源直连）。
+   - **Web 前端界面**：同项目内直接托管 PC 端管理控制台（`web.html` / `src/pages/web/`）。
+   - **服务入口文件**：`server/server-web.js`（别名 `server/server-web-backend.js`），默认监听端口：`3000`。
+   - **启动命令**：开发环境 `npm run dev:web-backend`，生产环境 `npm run start:web-backend`。
+
+2. **【项目二：Mobile 独立纯前端项目】（`mobile/` 目录工程）**
+   - **项目定位**：独立的移动端纯前端工程（包含独立 `mobile/package.json`、`mobile/vite.config.js`、`mobile/index.html`、`mobile/src/main.jsx`），**无任何独立后端**，面向手机浏览器与移动容器独立开发、打包与发布。
+   - **共用后端连接方式**（通过 `src/services/api.js` 与 `src/utils/endpoint-logic.js`）：
+     1. **开发态 / 同域反代模式**：`mobile/vite.config.js` 运行于端口 `3002`，自动将 `/api/*`、`/webhook/*`、`/health` 与 `/ws`（`ws: true`）代理至共用后端 `VITE_BACKEND_URL`（默认 `http://localhost:3000`）。
+     2. **跨源静态托管模式**：构建产物 `mobile/dist/` 可直接上传 CDN / OSS / Nginx，通过配置 `VITE_API_BASE_URL`（与可选 `VITE_WS_URL`）让手机浏览器直连项目一的后端，Mobile 客户端直接注册在后端同一条 `/ws` 连接池中，PC 控制台可直接看到真实手机端设备在线状态。
+   - **启动与构建命令**：开发环境 `npm run dev:mobile`（或 `cd mobile && npm run dev`），生产打包 `npm run build:mobile`（输出至 `mobile/dist/`）。
+
+3. **容器预览全栈合一入口**：
+   - `server.js` 保留端口 `3000` 一站式预览支持（同时提供 `/web` 与 `/mobile` 路由及 3001 Webhook 兼容端口）。
 
 ---
 
 ## 二、完整工程目录结构说明
 
 ```text
-├── index.html                   # 统一全功能入口 HTML
-├── mobile.html                  # 移动端 APP 独立宿主 HTML
-├── web.html                     # Web / PC 控制台独立宿主 HTML
-├── vite.config.js               # Vite 8 多页面构建与 Taro 别名配置
-├── package.json                 # 项目依赖与各类起动/打包脚本定义
-├── server.js                    # 全功能主服务入口（Port 3000）
+├── mobile/                      # 📱 【项目二】独立 Mobile 纯前端项目（无独立后端）
+│   ├── package.json             # 独立项目清单与 scripts (dev / build / preview)
+│   ├── vite.config.js           # Vite 独立配置（Port 3002，开发代理到共用后端）
+│   ├── .env.example             # VITE_BACKEND_URL / VITE_API_BASE_URL / VITE_WS_URL
+│   ├── index.html               # Mobile 独立宿主 HTML
+│   ├── src/main.jsx             # Mobile 独立入口，挂载 src/pages/mobile/index.jsx
+│   └── dist/                    # Mobile 独立生产构建产物 (npm run build:mobile 生成)
 │
-├── server/                      # 🛠️ 后端服务与 API 实现
-│   ├── index.js                 # 独立后端 API + WebSocket 服务（默认端口 3001）
-│   ├── server-mobile.js         # 移动端独立部署 Express 实例
-│   ├── server-web.js            # Web 控制台独立部署 Express 实例
-│   ├── webhook.js               # Webhook 核心路由 (POST /webhook/ring, 状态与日志接口)
-│   ├── webhook-logic.js         # 纯逻辑：内存幂等去重 (FIFO 1000条)、格式校验、客户端注册
+├── index.html                   # 统一全功能预览入口 HTML
+├── mobile.html                  # 移动端集成预览 HTML
+├── web.html                     # Web / PC 控制台宿主 HTML
+├── vite.config.js               # 根项目 Vite 构建与 Taro 别名配置
+├── package.json                 # 根项目依赖与启动/构建脚本
+├── server.js                    # 一体化预览服务入口（Port 3000）
+│
+├── server/                      # 🛠️ 共用后端服务与 API 实现（与 Web 前端同属项目一）
+│   ├── server-web.js            # 【项目一】Web 前端 + 共用后端一体化 Express + WS 实例
+│   ├── server-web-backend.js    # 语义化重导出至 server-web.js
+│   ├── index.js                 # 独立无头后端 API + WebSocket 服务（默认端口 3001）
+│   ├── server-app.js            # 可选：Mobile 生产静态页托管与 HTTP/WS 透传代理脚本
+│   ├── webhook.js               # Webhook 核心路由 (POST /webhook/ring)
+│   ├── webhook-logic.js         # 纯逻辑：内存幂等去重 (FIFO 1000条)、格式校验
 │   ├── webhook-logic.test.js    # Webhook 路由与去重算法单元测试
 │   ├── auth.js                  # 账户服务 (注册、登录、修改资料、密码找回验证码)
 │   ├── auth.test.js             # 账户与会话管理单元测试
-│   └── server-deployment.test.js# 独立部署服务可用性单元测试
+│   └── server-deployment.test.js# 服务导出与架构隔离单元测试
 │
 ├── src/
-│   ├── index.css                # 全局样式（Tailwind CSS + 6px 优雅纤细自定义滚动条）
-│   ├── main.jsx                 # 统一主入口
-│   ├── main-mobile.jsx          # 移动端专属入口文件
-│   ├── main-web.jsx             # Web 控制台专属入口文件
-│   │
-│   ├── mobile/                  # 📱 移动端页面及子模块
-│   │   ├── MobileApp.jsx        # 移动端主界面（六大功能聚合、全局响铃监听）
-│   │   └── components/
-│   │       ├── MobileHeader.jsx # 移动端顶栏（状态徽标、已连接台数、登录与切换 PC）
-│   │       ├── MobileNav.jsx    # 功能导航栏（番茄钟/闹钟/打卡/骑行/记录/我的）
-│   │       ├── QuickActions.jsx # 快捷操作条（静音穿透发声测试、屏幕常亮保持）
-│   │       └── DevPanel.jsx     # 开发者调试与 WSS 诊断折叠卡片
-│   │
-│   ├── web/                     # 💻 Web / PC 控制台页面及子模块
-│   │   ├── WebApp.jsx           # PC 控制台主界面（选项卡切换、音频试听、状态轮询）
-│   │   └── components/
-│   │       ├── WebHeader.jsx    # 控制台顶栏（服务健康指标、登录/注册、切换移动端）
-│   │       ├── ClientsPanel.jsx # [TAB 1] 实时在线 WebSocket 客户端列表与心跳 Ping
-│   │       ├── TriggerPanel.jsx # [TAB 2] Webhook 模拟触发器（预设文案、即时响铃测试）
-│   │       ├── LogsPanel.jsx    # [TAB 3] 审计日志面板（状态筛选、关键词搜索、清空日志）
-│   │       ├── CodeGenPanel.jsx # [TAB 4] 接口对接代码生成器 (cURL, Node.js, Python, Go)
-│   │       └── WebProfilePanel.jsx # [TAB 5] 账户管理（双端同步统计、专属 Token 复制管理）
-│   │
-│   ├── pages/                   # 📄 页面路由层
-│   │   └── index/
-│   │       ├── index.jsx        # 路由总调度层（根据 URL 智能分发至 MobileApp 或 WebApp）
-│   │       └── index.scss       # 番茄红与奶油黄暖色主题样式
+│   ├── assets/                  # 🎨 静态多媒体资源库
+│   │   └── audio/               # 🔔 三种不同音色铃声（ring.mp3、focus-end.mp3、break-end.mp3）
 │   │
 │   ├── components/              # 🧩 跨端共享通用 UI 组件
 │   │   ├── PomodoroTimer.jsx    # 番茄钟 SVG 动态进度环与倒计时控制
@@ -101,13 +89,41 @@
 │   │   ├── CyclingCalculator.jsx# 骑行燃脂卡路里与 BMI 计算器
 │   │   ├── RingHistory.jsx      # 历史响铃与触发事件记录
 │   │   ├── RingBanner.jsx       # 顶部全屏红色脉冲高优先级响铃浮层
-│   │   ├── AuthModal.jsx        # 账号登录/注册/找回密码弹窗
 │   │   ├── UserProfile.jsx      # 移动端“我的”用户中心
-│   │   ├── PcDashboard.jsx      # PC 控制台兼容导出组件（委托至 WebApp）
-│   │   └── WebDashboardApp.jsx  # 独立 Web 应用包装组件
+│   │   └── AuthModal.jsx        # 兼容性包装重导出至 pages/AuthModal/index.jsx
+│   │
+│   ├── pages/                   # 📄 页面目录规范（按 pages/<Feature>/index.jsx 规范组织）
+│   │   ├── AuthModal/           # 🔐 认证模态独立页面（按用户指定 pages/AuthModal/index.jsx 规范）
+│   │   │   ├── index.jsx        # 登录、免密验证码、注册与重置密码多模态视图
+│   │   │   └── index.scss       # 模态弹窗渐变与平滑展开样式
+│   │   ├── index/               # 🏠 双端自适应总入口页面
+│   │   │   ├── index.jsx
+│   │   │   └── index.scss
+│   │   ├── mobile/              # 📱 移动端 App 独立页面入口
+│   │   │   └── index.jsx
+│   │   └── web/                 # 💻 PC Web 控制台独立页面入口
+│   │       └── index.jsx
+│   │
+│   ├── mobile/                  # 📱 移动端专属子组件
+│   │   ├── MobileApp.jsx        # 移动端主界面（六大功能聚合、全局响铃监听）
+│   │   └── components/
+│   │       ├── MobileHeader.jsx # 移动端顶栏（状态徽标、已连接台数、登录与切换 PC）
+│   │       ├── MobileNav.jsx    # 功能导航栏（番茄钟/闹钟/打卡/骑行/记录/我的）
+│   │       ├── QuickActions.jsx # 快捷操作条（静音穿透发声测试、屏幕常亮保持）
+│   │       └── DevPanel.jsx     # 开发者调试与 WSS 诊断折叠卡片
+│   │
+│   ├── web/                     # 💻 Web / PC 控制台专属子组件
+│   │   ├── WebApp.jsx           # PC 控制台主界面（选项卡切换、音频试听、状态轮询）
+│   │   └── components/
+│   │       ├── WebHeader.jsx    # 控制台顶栏（服务健康指标、登录/注册、切换移动端）
+│   │       ├── ClientsPanel.jsx # [TAB 1] 实时在线 WebSocket 客户端列表与心跳 Ping
+│   │       ├── TriggerPanel.jsx # [TAB 2] Webhook 模拟触发器（预设文案、即时响铃测试）
+│   │       ├── LogsPanel.jsx    # [TAB 3] 审计日志面板（状态筛选、关键词搜索、清空日志）
+│   │       ├── CodeGenPanel.jsx # [TAB 4] 接口对接代码生成器 (cURL, Node.js, Python, Go)
+│   │       └── WebProfilePanel.jsx # [TAB 5] 账户管理（双端同步统计、专属 Token 复制管理）
 │   │
 │   ├── services/                # 🔌 基础服务层
-│   │   ├── audio.js             # Web Audio + HTML5 Audio 静音穿透发声引擎
+│   │   ├── audio.js             # Web Audio + HTML5 Audio 静音穿透发声引擎 (3组高品质音频)
 │   │   ├── websocket.js         # WebSocket 连接池、指数退避重连与消息订阅
 │   │   ├── auth.js              # 用户认证、Token 保存与会话订阅
 │   │   └── taro-shim.js         # 跨平台 Taro API Web 垫片
@@ -139,14 +155,13 @@ npm install
 
 ### 2. 快捷启动命令
 
-在 `package.json` 中配置了多种起动方式，请根据需求选择：
+在 `package.json` 中配置了契合双服务架构的清晰起动命令：
 
-| 命令 | 说明 | 监听端口 | 访问地址 |
+| 命令 | 对应项目 | 默认监听端口 | 访问地址与功能职责 |
 | :--- | :--- | :--- | :--- |
-| **`npm run dev`** 或 **`npm start`** | **全端联合启动（最推荐）**：包含移动端、PC 控制台、WebSocket 和 Webhook | `3000` | 主页: `http://localhost:3000`<br>移动端: `http://localhost:3000/mobile`<br>PC控制台: `http://localhost:3000/web` |
-| **`npm run dev:mobile`** | **移动端专用开发模式**：自动固定在移动端视图 | `3000` | `http://localhost:3000/mobile` |
-| **`npm run dev:web`** | **PC 控制台专用开发模式**：直接呈现 Web 管理后台 | `3000` | `http://localhost:3000/web` |
-| **`node server/index.js`** | **独立后端服务**：仅提供 Webhook 接收与 WebSocket 广播 | `3001` | API: `http://localhost:3001/webhook/ring`<br>WS: `ws://localhost:3001/ws` |
+| **`npm run dev:web-backend`**<br>(或 `npm run dev:web`) | **【项目一：Web 前端 + 共用后端】** | `3000` | Web 控制台: `http://localhost:3000/web`<br>Webhook 接收: `POST http://localhost:3000/webhook/ring`<br>唯一 WebSocket: `ws://localhost:3000/ws`<br>认证 API: `http://localhost:3000/api/auth/*` |
+| **`npm run dev:mobile`**<br>(或 `cd mobile && npm run dev`) | **【项目二：Mobile 独立纯前端】** | `3002` | Mobile 首页: `http://localhost:3002`<br>Vite 自动代理 `/api`、`/webhook`、`/ws` 到 `http://localhost:3000`（无独立后端） |
+| **`npm run dev`** 或 **`npm start`** | **根目录一体化预览模式** | `3000` | 访问 `http://localhost:3000` 智能分发，支持顶栏一键切换 Web 与 Mobile |
 
 ### 3. 自动化测试
 
@@ -203,26 +218,35 @@ dist/
 
 ---
 
-### 方案 B：移动端与 Web 端物理隔离独立部署
+### 方案 B：双项目分离部署（Web+后端项目，Mobile 独立纯前端共用该后端）
 
-当团队希望将移动端与 PC 控制台部署在不同服务器或不同端口时采用此方案：
+1. **部署【项目一：Web 前端 + 共用后端】（端口 3000）**：
+   ```bash
+   npm run build:web
+   PORT=3000 NODE_ENV=production node server/server-web.js
+   # 或 npm run start:web-backend
+   ```
+   - 提供 Web 控制台 (`http://your-server-ip:3000/web`)、全部 REST API (`/api/*`、`/webhook/ring`) 与唯一共用 WebSocket (`/ws`)。
 
-1. **移动端服务部署**：
-   ```bash
-   # 启动移动端专用服务 (监听 3000 端口)
-   PORT=3000 node server/server-mobile.js
-   ```
-2. **Web 控制台服务部署**：
-   ```bash
-   # 启动 Web 控制台专用服务 (监听 3001 端口)
-   PORT=3001 node server/server-web.js
-   ```
+2. **部署【项目二：Mobile 独立纯前端】（二选一）**：
+   - **方式 1（推荐：纯静态托管 / CDN / Nginx + 跨源直连后端）**：
+     ```bash
+     # 编译时指定共用后端域名（如 https://api.yourdomain.com）
+     VITE_API_BASE_URL=https://api.yourdomain.com npm run build:mobile
+     # 将 mobile/dist/ 上传至任意静态托管或 Nginx 站点即可，无需 Node 进程
+     ```
+   - **方式 2（Node 静态托管 + 同源反代）**：
+     ```bash
+     npm run build:mobile
+     APP_PORT=3002 BACKEND_URL=http://your-server-ip:3000 NODE_ENV=production node server/server-app.js
+     ```
+     - 访问地址：`http://your-server-ip:3002`，所有 `/api/*`、`/webhook/*` 与 `/ws` 升级直接透传到共用后端（无重复后端逻辑）。
 
 ---
 
-### 方案 C：PM2 进程守护配置
+### 方案 C：PM2 双服务进程守护配置
 
-在生产环境中推荐使用 **PM2** 进行开机自启、奔溃自动重启和多核负载管理。
+在生产环境中推荐使用 **PM2** 进行双服务的开机自启、奔溃自动重启和进程监控。
 
 在项目根目录下创建 `ecosystem.config.cjs`：
 
@@ -230,16 +254,25 @@ dist/
 module.exports = {
   apps: [
     {
-      name: 'pomodoro-fullstack',
-      script: 'server.js',
-      instances: 1, // WebSocket 需要保持长连接状态，建议单实例或配合 Redis 适配器
+      name: 'service-1-backend-web',
+      script: 'server/server-web.js',
+      instances: 1,
       autorestart: true,
-      watch: false,
-      max_memory_restart: '500M',
       env: {
         NODE_ENV: 'production',
         PORT: 3000,
-        DEFAULT_WEBHOOK_TOKEN: 'dev-token',
+        WEBHOOK_TOKEN: 'dev-token',
+      },
+    },
+    {
+      name: 'service-2-mobile-app',
+      script: 'server/server-app.js',
+      instances: 1,
+      autorestart: true,
+      env: {
+        NODE_ENV: 'production',
+        APP_PORT: 3002,
+        BACKEND_URL: 'http://localhost:3000',
       },
     },
   ],

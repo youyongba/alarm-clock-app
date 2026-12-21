@@ -4,10 +4,10 @@
  */
 
 import { createRoot } from 'react-dom/client';
-import WebApp from './web/WebApp.jsx';
+import WebPage from './pages/web/index.jsx';
 import './index.css';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
-  createRoot(rootEl).render(<WebApp />);
+  createRoot(rootEl).render(<WebPage />);
 }

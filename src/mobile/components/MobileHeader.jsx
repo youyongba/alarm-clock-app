@@ -12,6 +12,7 @@ import {
   Laptop,
   User as UserIcon,
 } from 'lucide-react';
+import PWAInstallButton from './PWAInstallButton.jsx';
 
 /**
  * 移动端顶部状态栏与品牌标题模块
@@ -22,6 +23,8 @@ import {
  * @param {string} props.activeTab 当前激活 Tab
  * @param {() => void} props.onOpenProfile 打开个人中心
  * @param {() => void} props.onOpenLogin 打开登录弹窗
+ * @param {object} [props.pwa] PWA 安装与全屏状态
+ * @param {() => void} [props.onReplaySplash] 预览开机启动画面回调
  * @param {() => void} [props.onSwitchToPc] 切换到 PC 控制台
  */
 export default function MobileHeader({
@@ -29,32 +32,31 @@ export default function MobileHeader({
   wsStatus = 'disconnected',
   currentUser = null,
   activeTab = 'pomodoro',
+  pwa = null,
+  onReplaySplash,
   onOpenProfile,
   onOpenLogin,
   onSwitchToPc,
 }) {
   return (
-    <header className="w-full max-w-xl mx-auto py-2.5 px-3">
-      <div className="flex items-center justify-between gap-2">
-        {/* 左侧品牌与副标题 */}
-        <div className="flex items-center gap-2 shrink-0">
+    <header className="w-full max-w-xl mx-auto py-2.5 px-2.5 sm:px-3">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+        {/* 左侧品牌与副标题（允许窄屏优雅收缩，避免挤压右侧按钮） */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <span className="text-2xl sm:text-3xl select-none shrink-0 leading-none" role="img" aria-label="tomato">
             🍅
           </span>
-          <div className="shrink-0 flex flex-col justify-center">
+          <div className="min-w-0 flex-1 flex flex-col justify-center">
             <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <h1 className="text-base sm:text-xl font-black text-gray-900 tracking-tight whitespace-nowrap">
+              <h1 className="text-[15px] sm:text-xl font-black text-gray-900 tracking-tight truncate">
                 番茄响铃器
               </h1>
               <span className="hidden sm:inline-flex text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-[#E74C3C] border border-red-200/60 whitespace-nowrap shrink-0">
                 iOS & Android 适配
               </span>
             </div>
-            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">
-              <span className="sm:hidden font-bold text-[#E74C3C] bg-red-50 px-1 py-0.5 rounded text-[9px] border border-red-100 shrink-0">
-                双端适配
-              </span>
-              <span className="truncate max-w-[140px] sm:max-w-none text-gray-400">
+            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-gray-400 mt-0.5 min-w-0">
+              <span className="truncate">
                 番茄钟 · 闹钟 · 记录 · 热量
               </span>
             </div>
@@ -100,6 +102,9 @@ export default function MobileHeader({
             </span>
           )}
 
+          {/* 添加到桌面 / 满屏安装快捷按钮（已安装满屏模式时自动隐藏） */}
+          <PWAInstallButton pwa={pwa} variant="compact" onReplaySplash={onReplaySplash} />
+
           {/* 用户中心 / 登录按钮 */}
           {currentUser ? (
             <button
@@ -121,8 +126,8 @@ export default function MobileHeader({
             <button
               type="button"
               onClick={onOpenLogin}
-              className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold bg-gradient-to-r from-[#E74C3C] to-[#C0392B] text-white shadow-2xs hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap shrink-0"
-              title="登录 / 注册"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#C83E2F] hover:bg-[#AE3427] text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="登录"
             >
               <UserIcon className="w-3 h-3 shrink-0" />
               <span className="whitespace-nowrap">登录</span>

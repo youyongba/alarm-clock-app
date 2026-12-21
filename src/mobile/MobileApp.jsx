@@ -20,6 +20,8 @@ import {
   setWsUrl,
 } from '@/services/websocket.js';
 import { usePomodoro } from '@/hooks/usePomodoro.js';
+import { usePWAInstall } from '@/hooks/usePWAInstall.js';
+import { shouldShowBootSplash } from '@/utils/pwa-logic.js';
 import { createRingRecord } from '@/utils/history-logic.js';
 import { getCurrentUser, subscribeAuth } from '@/services/auth.js';
 
@@ -27,6 +29,8 @@ import MobileHeader from './components/MobileHeader.jsx';
 import MobileNav from './components/MobileNav.jsx';
 import QuickActions from './components/QuickActions.jsx';
 import DevPanel from './components/DevPanel.jsx';
+import SplashScreen from './components/SplashScreen.jsx';
+import OfflineBanner from './components/OfflineBanner.jsx';
 import CurrentClock from '@/components/CurrentClock.jsx';
 import PomodoroTimer from '@/components/PomodoroTimer.jsx';
 import CustomTimer from '@/components/CustomTimer.jsx';
@@ -35,7 +39,7 @@ import CyclingCalculator from '@/components/CyclingCalculator.jsx';
 import RingHistory from '@/components/RingHistory.jsx';
 import UserProfile from '@/components/UserProfile.jsx';
 import RingBanner from '@/components/RingBanner.jsx';
-import AuthModal from '@/components/AuthModal.jsx';
+import AuthModal from '@/pages/AuthModal/index.jsx';
 
 import '@/pages/index/index.scss';
 
@@ -48,10 +52,17 @@ export default function MobileApp({ onSwitchToPc }) {
   // 当前主功能 Tab: 'pomodoro' | 'timer' | 'history' | 'counter' | 'cycling' | 'profile'
   const [activeTab, setActiveTab] = useState('pomodoro');
 
+  // PWA 安装状态、全屏运行检测与开机启动画面控制
+  const pwa = usePWAInstall();
+  const [showSplash, setShowSplash] = useState(() =>
+    shouldShowBootSplash({
+      search: typeof window !== 'undefined' ? window.location.search : '',
+    })
+  );
+
   // 当前登录用户与鉴权模态框
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState('login');
 
   // WebSocket 连接状态
   const [wsStatus, setWsStatus] = useState('disconnected');
@@ -266,19 +277,24 @@ export default function MobileApp({ onSwitchToPc }) {
 
   return (
     <div className="pomodoro-app-container flex flex-col items-center">
+      {/* 开机启动画面（支持点击跳过与随时重播） */}
+      <SplashScreen visible={showSplash} onFinish={() => setShowSplash(false)} />
+
       {/* 顶部标题与设备/连接状态条 */}
       <MobileHeader
         sysInfo={sysInfo}
         wsStatus={wsStatus}
         currentUser={currentUser}
         activeTab={activeTab}
+        pwa={pwa}
+        onReplaySplash={() => setShowSplash(true)}
         onOpenProfile={() => switchTab('profile')}
-        onOpenLogin={() => {
-          setAuthModalMode('login');
-          setIsAuthModalOpen(true);
-        }}
+        onOpenLogin={() => setIsAuthModalOpen(true)}
         onSwitchToPc={onSwitchToPc}
       />
+
+      {/* 离线访问状态提示 */}
+      <OfflineBanner />
 
       {/* 顶部实时时钟模块 */}
       <CurrentClock />
@@ -352,14 +368,10 @@ export default function MobileApp({ onSwitchToPc }) {
         {activeTab === 'profile' && (
           <UserProfile
             user={currentUser}
-            onOpenAuthModal={() => {
-              setAuthModalMode('login');
-              setIsAuthModalOpen(true);
-            }}
-            onOpenAuthMode={(mode) => {
-              setAuthModalMode(mode || 'login');
-              setIsAuthModalOpen(true);
-            }}
+            pwa={pwa}
+            onReplaySplash={() => setShowSplash(true)}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+            onOpenAuthMode={() => setIsAuthModalOpen(true)}
             onSwitchTab={switchTab}
             completedPomodoros={pomodoro.completedPomodoros || 0}
             caloriesBurned={currentUser?.stats?.totalCaloriesKcal || 0}
@@ -370,10 +382,9 @@ export default function MobileApp({ onSwitchToPc }) {
       {/* 底部开发者与云端 WSS 说明折叠面板 */}
       <DevPanel customWsUrl={customWsUrl} onUpdateWsUrl={handleUpdateWsUrl} />
 
-      {/* 用户认证模态框 */}
+      {/* 登录弹窗 */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        initialMode={authModalMode}
         onClose={() => setIsAuthModalOpen(false)}
         onSuccess={(user) => {
           setCurrentUser(user);

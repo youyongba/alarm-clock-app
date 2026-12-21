@@ -17,6 +17,9 @@ test('resolveClientMode accurately recognizes dedicated URL paths', () => {
   assert.equal(resolveClientMode({ pathname: '/mobile' }), 'app');
   assert.equal(resolveClientMode({ pathname: '/app' }), 'app');
   assert.equal(resolveClientMode({ pathname: '/mobile.html' }), 'app');
+  assert.equal(resolveClientMode({ pathname: '/admin' }), 'admin');
+  assert.equal(resolveClientMode({ pathname: '/admin/users' }), 'admin');
+  assert.equal(resolveClientMode({ pathname: '/admin.html' }), 'admin');
 });
 
 test('resolveClientMode checks query parameters', () => {
@@ -24,6 +27,7 @@ test('resolveClientMode checks query parameters', () => {
   assert.equal(resolveClientMode({ pathname: '/', search: '?view=full&mode=web' }), 'pc');
   assert.equal(resolveClientMode({ pathname: '/', search: '?mode=mobile' }), 'app');
   assert.equal(resolveClientMode({ pathname: '/', search: '?mode=app' }), 'app');
+  assert.equal(resolveClientMode({ pathname: '/', search: '?mode=admin' }), 'admin');
 });
 
 test('resolveClientMode respects user saved preference when no explicit route', () => {

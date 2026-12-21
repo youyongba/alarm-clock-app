@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>🍅 番茄响铃器 - 独立移动端前端</title>
+    <meta name="description" content="番茄风格 Webhook 响铃器与番茄钟独立移动端前端，支持离线访问、开机启动画面与桌面图标全屏模式" />
+    <meta property="og:title" content="🍅 番茄响铃器 - 独立移动端前端" />
+    <meta property="og:description" content="支持离线访问、开机启动画面与桌面图标全屏模式" />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#E74C3C" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="番茄响铃器" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" href="/splash-screen.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="alternate icon" type="image/png" href="/pwa-192x192.png" />
+    <style>
+      #pwa-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 34%, #ffffff 0%, #fff4ec 48%, #ffe8df 100%);
+        color: #111827;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      }
+      #pwa-boot-splash img {
+        width: 96px;
+        height: 96px;
+        border-radius: 24px;
+        box-shadow: 0 20px 44px rgba(231, 76, 60, 0.25);
+      }
+      #pwa-boot-splash h2 {
+        margin: 18px 0 6px;
+        font-size: 22px;
+        font-weight: 900;
+      }
+      #pwa-boot-splash p {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #e74c3c;
+      }
+    </style>
+  </head>
+  <body class="bg-[#FFF8F0] text-gray-800 antialiased selection:bg-[#E74C3C] selection:text-white overscroll-none">
+    <div id="pwa-boot-splash" aria-hidden="true">
+      <img src="/pwa-192x192.png" alt="番茄响铃器" />
+      <h2>番茄响铃器</h2>
+      <p>正在启动全屏专注环境...</p>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

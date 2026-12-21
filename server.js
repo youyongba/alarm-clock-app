@@ -9,8 +9,16 @@ import path from 'path';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
-import { createWebhookHandler, deduplicator } from './server/webhook.js';
-import { createAuthRouter } from './server/auth.js';
+import { mountWebhookRoutes, deduplicator } from './server/webhook.js';
+import {
+  createAuthRouter,
+  mountAuthRoutes,
+  resolveSerializedUserFromRequest,
+  resolveWebhookEntitlementByToken,
+  incrementUserWebhookRingCount,
+} from './server/auth.js';
+import { createBillingService, createBillingRouter, mountBillingRoutes } from './server/billing.js';
+import { createAdminRouter, mountAdminRoutes } from './server/admin.js';
 import {
   registerClient,
   unregisterClient,
@@ -19,7 +27,7 @@ import {
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
 // 创建主 HTTP 服务器（端口 3000，承载 Vite 前端与 API / WebSocket）
 const server3000 = http.createServer(app);
@@ -42,7 +50,7 @@ server3000.on('upgrade', (req, socket, head) => {
 // 另外启动一个端口 3001 监听器，确保兼容专门指向 3001 的 curl 命令
 const app3001 = express();
 app3001.use(cors());
-app3001.use(express.json());
+app3001.use(express.json({ limit: '64kb' }));
 const server3001 = http.createServer(app3001);
 const wss3001 = new WebSocketServer({ server: server3001, path: '/ws' });
 
@@ -84,12 +92,22 @@ const healthHandler = (req, res) => {
   });
 };
 
-const webhookHandler = createWebhookHandler(broadcastToAll);
-const webhookManagerRouter = createWebhookManagerRouter(broadcastToAll);
+const billingService = createBillingService();
+const billingRouter = createBillingRouter(billingService);
+const webhookManagerRouter = createWebhookManagerRouter(broadcastToAll, {
+  resolveAuthUser: resolveSerializedUserFromRequest,
+  onBroadcastSuccess: (user) => incrementUserWebhookRingCount(user?.uid),
+});
 const authRouter = createAuthRouter();
+const adminRouter = createAdminRouter({ broadcastFn: broadcastToAll, billingService });
+
+const webhookOptions = {
+  resolveWebhookEntitlement: resolveWebhookEntitlementByToken,
+  onBroadcastSuccess: (user) => incrementUserWebhookRingCount(user?.uid),
+};
 
 app.get('/health', healthHandler);
-app.post('/webhook/ring', webhookHandler);
+mountWebhookRoutes(app, broadcastToAll, webhookOptions);
 
 // 挂载 Webhook 连接管理与测试 API
 const mountWebhookManagerRoutes = (targetApp) => {
@@ -102,25 +120,17 @@ const mountWebhookManagerRoutes = (targetApp) => {
 
 mountWebhookManagerRoutes(app);
 
-// 挂载用户认证、邮箱登录与密码找回 API
-const mountAuthRoutes = (targetApp) => {
-  targetApp.post('/api/auth/register', (req, res) => authRouter.register(req, res));
-  targetApp.post('/api/auth/login', (req, res) => authRouter.login(req, res));
-  targetApp.post('/api/auth/send-code', (req, res) => authRouter.sendCode(req, res));
-  targetApp.post('/api/auth/login-with-code', (req, res) => authRouter.loginWithCode(req, res));
-  targetApp.post('/api/auth/forgot-password', (req, res) => authRouter.forgotPassword(req, res));
-  targetApp.post('/api/auth/reset-password', (req, res) => authRouter.resetPassword(req, res));
-  targetApp.get('/api/auth/me', (req, res) => authRouter.getMe(req, res));
-  targetApp.post('/api/auth/update-profile', (req, res) => authRouter.updateProfile(req, res));
-  targetApp.post('/api/auth/logout', (req, res) => authRouter.logout(req, res));
-};
-
-mountAuthRoutes(app);
+// 挂载用户认证、Base 主网 USDC 计费与后台管理 API
+mountAuthRoutes(app, authRouter);
+mountBillingRoutes(app, billingRouter);
+mountAdminRoutes(app, adminRouter);
 
 app3001.get('/health', healthHandler);
-app3001.post('/webhook/ring', webhookHandler);
+mountWebhookRoutes(app3001, broadcastToAll, webhookOptions);
 mountWebhookManagerRoutes(app3001);
-mountAuthRoutes(app3001);
+mountAuthRoutes(app3001, authRouter);
+mountBillingRoutes(app3001, billingRouter);
+mountAdminRoutes(app3001, adminRouter);
 
 // 客户端连接处理
 function setupWssListeners(wss, label) {
@@ -177,10 +187,12 @@ async function start() {
       appType: 'spa',
     });
 
-    // 开发环境路由重写：独立访问 /web 或 /pc 映射至独立的 web.html，/mobile 或 /app 映射至 mobile.html
+    // 开发环境路由重写：独立访问 /web 或 /pc 映射至独立的 web.html，/mobile 或 /app 映射至 mobile.html，/admin 映射至 admin.html
     app.use((req, res, next) => {
       const pathname = req.url.split('?')[0];
-      if (pathname === '/web' || pathname === '/pc' || pathname.startsWith('/web/') || pathname.startsWith('/pc/')) {
+      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+        req.url = '/admin.html' + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '');
+      } else if (pathname === '/web' || pathname === '/pc' || pathname.startsWith('/web/') || pathname.startsWith('/pc/')) {
         req.url = '/web.html' + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '');
       } else if (pathname === '/mobile' || pathname === '/app' || pathname.startsWith('/mobile/')) {
         req.url = '/mobile.html' + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '');
@@ -191,6 +203,9 @@ async function start() {
     app.use(vite.middlewares);
   } else {
     // 生产环境独立路由静态资源映射
+    app.get(['/admin', '/admin/*'], (req, res) => {
+      res.sendFile(path.resolve('dist/admin.html'));
+    });
     app.get(['/web', '/pc', '/web/*', '/pc/*'], (req, res) => {
       res.sendFile(path.resolve('dist/web.html'));
     });
@@ -206,9 +221,12 @@ async function start() {
   // 监听 3000（主服务）
   const PORT = parseInt(process.env.PORT || '3000', 10);
   server3000.listen(PORT, '0.0.0.0', () => {
-    console.log(`🍅 [Dev Server] 主应用已就绪: http://localhost:${PORT}`);
-    console.log(`   - Webhook 路由: POST http://localhost:${PORT}/webhook/ring`);
-    console.log(`   - WebSocket: ws://localhost:${PORT}/ws`);
+    console.log(`🍅 [Dev Server] 已启动: http://localhost:${PORT}`);
+    console.log(`   - 【项目一：Web 前端 + 共用后端】: http://localhost:${PORT}/web`);
+    console.log(`     * Webhook 接收: POST http://localhost:${PORT}/webhook/ring | /webhook/tradingview`);
+    console.log(`     * WebSocket 广播: ws://localhost:${PORT}/ws`);
+    console.log(`     * 认证 API: http://localhost:${PORT}/api/auth/*`);
+    console.log(`   - 【项目二：Mobile 独立纯前端】: 独立启动 npm run dev:mobile (http://localhost:3002)，与 Web 共用本后端`);
   });
 
   // 如果主端口不是 3001，则同时在 3001 开启独立服务，支持提示词指定的 curl 命令

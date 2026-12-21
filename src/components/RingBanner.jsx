@@ -5,6 +5,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { BellRing, VolumeX, Radio } from 'lucide-react';
+import { formatTradingViewMetaLine } from '@/utils/tradingview-logic.js';
 
 /**
  * Webhook 响铃高亮横幅组件
@@ -39,6 +40,8 @@ export default function RingBanner({ event, onDismiss }) {
 
   if (!event) return null;
 
+  const metaLine = formatTradingViewMetaLine(event.meta);
+
   return (
     <div
       role="alert"
@@ -60,18 +63,25 @@ export default function RingBanner({ event, onDismiss }) {
                 </span>
               )}
             </div>
-            <h3 className="text-lg sm:text-xl font-bold mt-1 text-white leading-tight">
-              {event.message || '外部系统触发响铃！'}
+            <h3 className="text-lg sm:text-xl font-bold mt-1 text-white leading-tight break-words">
+              {metaLine && typeof event.message === 'string'
+                ? event.message.replace(/^\[[^\]]+\]\s*/, '') || event.message
+                : event.message || '外部系统触发响铃'}
             </h3>
+            {metaLine && (
+              <p className="text-xs font-mono tabular-nums text-white/95 mt-0.5">
+                {metaLine}
+              </p>
+            )}
             <p className="text-xs text-red-100/90 mt-0.5">
-              iPhone 静音模式强制发声已激活 · 事件 ID: {event.eventId}
+              静音穿透发声已激活 · 事件 ID: <span className="font-mono">{event.eventId}</span>
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={onDismiss}
+          onClick={() => onDismiss?.()}
           className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl bg-white/20 hover:bg-white/30 active:scale-95 text-white text-xs font-medium backdrop-blur-xs transition cursor-pointer"
           aria-label="停止响铃并关闭"
         >

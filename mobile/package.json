@@ -1,0 +1,26 @@
+{
+  "name": "pomodoro-mobile-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "番茄响铃器独立 Mobile 纯前端项目（无独立后端，与 Web 控制台共用同一个后端）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 3002",
+    "build": "vite build",
+    "preview": "vite preview --port 3002"
+  },
+  "dependencies": {
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "sass": "^1.107.1",
+    "tailwindcss": "^4.3.3",
+    "vite": "^8.3.0",
+    "vite-plugin-pwa": "^1.2.0"
+  }
+}

@@ -20,10 +20,12 @@ import TriggerPanel from './components/TriggerPanel.jsx';
 import LogsPanel from './components/LogsPanel.jsx';
 import CodeGenPanel from './components/CodeGenPanel.jsx';
 import WebProfilePanel from './components/WebProfilePanel.jsx';
-import AuthModal from '@/components/AuthModal.jsx';
+import AuthModal from '@/pages/AuthModal/index.jsx';
+import UsdcCheckoutModal from '@/components/UsdcCheckoutModal.jsx';
 import RingBanner from '@/components/RingBanner.jsx';
 import { playRingSound, stopAllAudio, initAudio } from '@/services/audio.js';
-import { getCurrentUser, subscribeAuth } from '@/services/auth.js';
+import { apiUrl } from '@/services/api.js';
+import { getCurrentUser, getAuthToken, fetchCurrentUser, subscribeAuth } from '@/services/auth.js';
 import {
   connectWebSocket,
   disconnectWebSocket,
@@ -37,6 +39,7 @@ import { SESSION_STORAGE_KEY } from '@/utils/timer-logic.js';
  * 解耦后的完整 Web / PC 端控制台应用主页面
  * @param {object} props
  * @param {() => void} [props.onSwitchToApp] 切换到移动 APP 视图
+ * @param {() => void} [props.onOpenAdmin] 打开后台管理页
  * @param {object | null} [props.currentUser] 当前登录用户 (若未传则自动订阅本地会话)
  * @param {() => void} [props.onOpenAuthModal]
  * @param {(mode: string) => void} [props.onOpenAuthMode]
@@ -45,6 +48,7 @@ import { SESSION_STORAGE_KEY } from '@/utils/timer-logic.js';
  */
 export default function WebApp({
   onSwitchToApp,
+  onOpenAdmin,
   currentUser: initialUser,
   onOpenAuthModal,
   onOpenAuthMode,
@@ -56,7 +60,7 @@ export default function WebApp({
   const [serverStatus, setServerStatus] = useState(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState('login');
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
   const [ringEvent, setRingEvent] = useState(null);
 
@@ -84,7 +88,10 @@ export default function WebApp({
   const fetchServerStatus = useCallback(async () => {
     setIsLoadingStatus(true);
     try {
-      const res = await fetch('/api/webhook/status');
+      const token = getAuthToken();
+      const res = await fetch(apiUrl('/api/webhook/status'), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (res.ok) {
         const data = await res.json();
         setServerStatus(data);
@@ -136,8 +143,9 @@ export default function WebApp({
   const handleOpenAuth = (mode = 'login') => {
     if (onOpenAuthMode) {
       onOpenAuthMode(mode);
+    } else if (onOpenAuthModal) {
+      onOpenAuthModal();
     } else {
-      setAuthModalMode(mode);
       setIsAuthModalOpen(true);
     }
   };
@@ -168,7 +176,7 @@ export default function WebApp({
       {ringEvent && (
         <RingBanner
           event={ringEvent}
-          onClose={() => {
+          onDismiss={() => {
             setRingEvent(null);
             stopAllAudio();
           }}
@@ -180,8 +188,14 @@ export default function WebApp({
         serverStatus={serverStatus}
         currentUser={currentUser}
         onOpenLogin={() => handleOpenAuth('login')}
-        onOpenRegister={() => handleOpenAuth('register')}
         onSwitchToMobile={handleSwitchToMobile}
+        onOpenAdmin={() => {
+          if (onOpenAdmin) {
+            onOpenAdmin();
+          } else {
+            window.location.href = '/admin';
+          }
+        }}
       />
 
       {/* 主工作区 */}
@@ -298,14 +312,19 @@ export default function WebApp({
         {currentTab === 'clients' && (
           <ClientsPanel
             serverStatus={serverStatus}
+            currentUser={currentUser}
             onRefresh={fetchServerStatus}
             onOpenApp={handleSwitchToMobile}
+            onOpenLogin={() => handleOpenAuth('login')}
+            onOpenCheckout={() => setIsCheckoutModalOpen(true)}
           />
         )}
 
         {currentTab === 'simulator' && (
           <TriggerPanel
             currentUser={currentUser}
+            onOpenLogin={() => handleOpenAuth('login')}
+            onOpenCheckout={() => setIsCheckoutModalOpen(true)}
             onSuccessTrigger={fetchServerStatus}
           />
         )}
@@ -321,6 +340,8 @@ export default function WebApp({
         {currentTab === 'docs' && (
           <CodeGenPanel
             currentUser={currentUser}
+            onOpenLogin={() => handleOpenAuth('login')}
+            onOpenCheckout={() => setIsCheckoutModalOpen(true)}
           />
         )}
 
@@ -328,20 +349,40 @@ export default function WebApp({
           <WebProfilePanel
             currentUser={currentUser}
             onOpenAuthMode={handleOpenAuth}
+            onOpenCheckout={() => setIsCheckoutModalOpen(true)}
             completedPomodoros={completedPomodoros}
             caloriesBurned={caloriesBurned}
           />
         )}
       </div>
 
-      {/* 认证弹窗 */}
+      {/* 登录弹窗 */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        initialMode={authModalMode}
         onClose={() => setIsAuthModalOpen(false)}
         onSuccess={(user) => {
           setCurrentUser(user);
           setIsAuthModalOpen(false);
+          fetchServerStatus();
+        }}
+      />
+
+      {/* Base 主网 USDC.transfer 订阅开通弹窗 */}
+      <UsdcCheckoutModal
+        isOpen={isCheckoutModalOpen}
+        onClose={() => setIsCheckoutModalOpen(false)}
+        currentUser={currentUser}
+        onOpenLogin={() => {
+          setIsCheckoutModalOpen(false);
+          handleOpenAuth('login');
+        }}
+        onSuccess={(updatedUser) => {
+          if (updatedUser) {
+            setCurrentUser(updatedUser);
+          } else {
+            fetchCurrentUser();
+          }
+          fetchServerStatus();
         }}
       />
     </div>

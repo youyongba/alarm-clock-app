@@ -144,7 +144,9 @@ export function playAudio(src, options = {}) {
 export const AUDIO_SOURCES = {
   ring: ringAudioUrl,
   'focus-end': focusEndAudioUrl,
+  focus: focusEndAudioUrl,
   'break-end': breakEndAudioUrl,
+  break: breakEndAudioUrl,
 };
 
 /**

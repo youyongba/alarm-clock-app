@@ -5,9 +5,12 @@
 
 import React, { useState } from 'react';
 import Taro from '@tarojs/taro';
-import { clearAuthSession, updateProfile } from '@/services/auth.js';
+import { clearAuthSession, updateProfile, fetchCurrentUser } from '@/services/auth.js';
+import { getDisplayBackendBaseUrl } from '@/services/api.js';
 import { AVATAR_PRESETS } from '@/utils/auth-logic.js';
 import { playRingSound, playFocusEndSound, playBreakEndSound, testRingSound } from '@/services/audio.js';
+import PWAInstallButton from '@/mobile/components/PWAInstallButton.jsx';
+import UsdcCheckoutModal from '@/components/UsdcCheckoutModal.jsx';
 import {
   User,
   Mail,
@@ -27,6 +30,7 @@ import {
   ChevronRight,
   RefreshCw,
   Award,
+  Wallet,
 } from 'lucide-react';
 
 /**
@@ -39,6 +43,8 @@ import {
  * @param {number} props.totalRingsCount 响铃次数
  * @param {number} props.cyclingKm 骑行公里数
  * @param {number} props.caloriesBurned 消耗卡路里
+ * @param {object} [props.pwa] PWA 状态对象
+ * @param {() => void} [props.onReplaySplash] 重播开机启动画面回调
  */
 export default function UserProfile({
   user,
@@ -48,6 +54,8 @@ export default function UserProfile({
   totalRingsCount = 0,
   cyclingKm = 0,
   caloriesBurned = 0,
+  pwa = null,
+  onReplaySplash,
 }) {
   // 编辑昵称弹窗/状态
   const [isEditingNickname, setIsEditingNickname] = useState(false);
@@ -58,6 +66,8 @@ export default function UserProfile({
   const [isSaving, setIsSaving] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [playingSound, setPlayingSound] = useState(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [rotatingToken, setRotatingToken] = useState(false);
 
   // 本地更新昵称
   const handleSaveNickname = async () => {
@@ -90,24 +100,42 @@ export default function UserProfile({
     }
   };
 
-  // 复制专属 Token
+  // 复制专属 Token（仅付费用户可用）
   const handleCopyToken = () => {
-    const token = user?.webhookToken || 'dev-token';
-    navigator.clipboard.writeText(token).then(() => {
+    if (!user?.isPaid || !user?.webhookToken) {
+      setCheckoutOpen(true);
+      return;
+    }
+    navigator.clipboard.writeText(user.webhookToken).then(() => {
       setCopiedToken(true);
       Taro.showToast({ title: '已复制专属 Webhook Token', icon: 'success' });
       setTimeout(() => setCopiedToken(false), 2000);
     });
   };
 
-  // 复制专属 cURL 命令
+  // 重置专属 Token（仅付费用户可用）
+  const handleRotateToken = async () => {
+    if (!user?.isPaid || rotatingToken) return;
+    setRotatingToken(true);
+    const res = await updateProfile({ rotateWebhookToken: true });
+    setRotatingToken(false);
+    if (res.ok) {
+      Taro.showToast({ title: '已重新签发专属 Webhook Token', icon: 'success' });
+    } else {
+      Taro.showToast({ title: res.message || '重置 Token 失败', icon: 'none' });
+    }
+  };
+
+  // 复制专属 cURL 命令（仅付费用户可用）
   const handleCopyUserCurl = () => {
-    const host = window.location.host || 'localhost:3000';
-    const protocol = window.location.protocol;
-    const token = user?.webhookToken || 'dev-token';
-    const curlCommand = `curl -X POST ${protocol}//${host}/webhook/ring \\
+    if (!user?.isPaid || !user?.webhookToken) {
+      setCheckoutOpen(true);
+      return;
+    }
+    const backendBaseUrl = getDisplayBackendBaseUrl();
+    const curlCommand = `curl -X POST ${backendBaseUrl}/webhook/ring \\
   -H "Content-Type: application/json" \\
-  -H "X-Webhook-Token: ${token}" \\
+  -H "X-Webhook-Token: ${user.webhookToken}" \\
   -d '{"eventId":"usr-${Date.now().toString().slice(-4)}","source":"我的系统","message":"用户专属响铃","durationMs":3000}'`;
 
     navigator.clipboard.writeText(curlCommand).then(() => {
@@ -240,39 +268,25 @@ export default function UserProfile({
   if (!user) {
     return (
       <div className="w-full max-w-md mx-auto space-y-4 px-3 pb-8 animate-fade-in">
-        {/* 未登录大卡片 */}
-        <div className="bg-white rounded-3xl p-6 shadow-sm border border-red-100 flex flex-col items-center text-center relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 rounded-full blur-2xl -mr-10 -mt-10" />
+        {/* 未登录卡片 */}
+        <div className="bg-white rounded-xl p-6 border border-neutral-200 flex flex-col items-center text-center">
 
-          <div className="w-20 h-20 rounded-full bg-gradient-to-br from-red-100 to-amber-100 flex items-center justify-center text-4xl shadow-inner mb-3 border-2 border-white">
-            🍅
-          </div>
-
-          <h2 className="text-lg font-bold text-gray-800 mb-1">欢迎来到番茄响铃器</h2>
-          <p className="text-xs text-gray-500 max-w-xs mb-5">
-            登录后可同步番茄专注时长、享受专属 Webhook Token、云端记录与个性化音效
+          <h2 className="text-base font-semibold text-neutral-900 mb-1">登录账号</h2>
+          <p className="text-xs text-neutral-500 max-w-xs mb-5 leading-5">
+            登录后可同步专注时长、Webhook 凭证与个人设置。未注册账号首次登录时自动创建。
           </p>
 
-          <div className="w-full flex flex-col sm:flex-row gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleOpenAuth('login')}
-              className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-[#E74C3C] to-[#C0392B] text-white font-bold text-xs shadow-md shadow-red-500/20 hover:brightness-105 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>登录 / 注册番茄账号</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenAuth('forgot')}
-              className="py-3 px-4 rounded-2xl bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold text-xs border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <KeyRound className="w-3.5 h-3.5 text-gray-500" />
-              <span>找回密码</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleOpenAuth('login')}
+            className="w-full h-11 px-4 rounded-lg bg-[#C83E2F] hover:bg-[#AE3427] text-white font-medium text-sm transition-colors cursor-pointer flex items-center justify-center"
+          >
+            登录
+          </button>
         </div>
+
+        {/* 桌面创建图标与开机画面管理卡片 */}
+        <PWAInstallButton pwa={pwa} variant="card" onReplaySplash={onReplaySplash} />
 
         {/* 响铃音效与试听偏好卡片 (免登录也可试听) */}
         {renderSoundPreviewCard()}
@@ -286,10 +300,10 @@ export default function UserProfile({
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="p-3 rounded-2xl bg-red-50/50 border border-red-100 flex flex-col gap-1">
-              <span className="text-xl">🔔</span>
-              <span className="font-bold text-gray-800">专属 Webhook</span>
+              <Bell className="w-4 h-4 text-[#C83E2F] mb-0.5" />
+              <span className="font-bold text-gray-800">付费专属 Webhook</span>
               <span className="text-[11px] text-gray-500">
-                独立鉴权 Token，便于与 GitHub / 钉钉 / 监控脚本联动
+                Base 主网 USDC 开通后解锁独立 Token 与 TradingView 策略响铃联动
               </span>
             </div>
 
@@ -310,10 +324,9 @@ export default function UserProfile({
             </div>
 
             <div className="p-3 rounded-2xl bg-sky-50/50 border border-sky-100 flex flex-col gap-1">
-              <span className="text-xl">🛡️</span>
-              <span className="font-bold text-gray-800">安全邮箱找回</span>
+              <span className="font-bold text-gray-800">RSA 加密登录</span>
               <span className="text-[11px] text-gray-500">
-                6位验证码极速重置密码，保障账号安全
+                密码经 RSA 公钥加密传输，首次登录自动完成注册
               </span>
             </div>
           </div>
@@ -389,14 +402,11 @@ export default function UserProfile({
                 </div>
               )}
 
-              {/* 邮箱与验证标志 */}
-              <div className="flex items-center gap-1.5 text-[11px] text-gray-500 mt-1 min-w-0">
-                <div className="flex items-center gap-1 min-w-0 truncate">
-                  <Mail className="w-3 h-3 text-gray-400 shrink-0" />
-                  <span className="truncate" title={user.email}>{user.email}</span>
-                </div>
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200 shrink-0 whitespace-nowrap">
-                  <ShieldCheck className="w-2.5 h-2.5 shrink-0" /> 已验证
+              {/* 用户名展示 */}
+              <div className="flex items-center gap-1 text-[11px] text-gray-500 mt-1 min-w-0">
+                <User className="w-3 h-3 text-gray-400 shrink-0" aria-hidden="true" />
+                <span className="truncate" title={user.username || user.email}>
+                  {user.username || user.email}
                 </span>
               </div>
 
@@ -406,10 +416,27 @@ export default function UserProfile({
             </div>
           </div>
 
-          {/* 状态徽章 */}
-          <span className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 font-bold text-[11px] border border-amber-200 flex items-center gap-1 shrink-0 whitespace-nowrap self-start mt-0.5">
-            <Award className="w-3 h-3 text-amber-600 shrink-0" />
-            <span>自律达人</span>
+          {/* 会员状态标签 */}
+          <span
+            className={`px-2.5 py-1 rounded-xl font-bold text-[11px] border flex items-center gap-1 shrink-0 whitespace-nowrap self-start mt-0.5 tabular-nums ${
+              user.isPaid
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-slate-100 text-slate-700 border-slate-200'
+            }`}
+          >
+            <Award className={`w-3 h-3 shrink-0 ${user.isPaid ? 'text-emerald-600' : 'text-slate-500'}`} />
+            <span>
+              {user.isPaid
+                ? `付费会员 · 剩余 ${
+                    (user.subscriptionSummary?.remainingHours || 0) > 0 &&
+                    (user.subscriptionSummary?.remainingHours || 0) <= 24
+                      ? `${user.subscriptionSummary?.remainingHours} 小时`
+                      : `${user.subscriptionSummary?.remainingDays || 0} 天`
+                  }`
+                : user.subscriptionSummary?.status === 'expired'
+                  ? '会员已过期'
+                  : '免费版'}
+            </span>
           </span>
         </div>
 
@@ -482,57 +509,109 @@ export default function UserProfile({
         </div>
       </div>
 
-      {/* 专属 Webhook 配置卡片 */}
+      {/* Base 主网 USDC 会员开通 / 续费卡片 */}
       <div className="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-gray-800 flex items-center gap-1.5">
-            <KeyRound className="w-3.5 h-3.5 text-[#E74C3C]" />
-            <span>我的专属 Webhook 凭证</span>
-          </span>
-          <span className="text-[10px] text-gray-400">调用时带上请求头</span>
-        </div>
-
-        <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between font-mono text-[11px] text-gray-700">
-          <div className="truncate mr-2">
-            <span className="text-gray-400 select-none">X-Webhook-Token: </span>
-            <span className="font-bold text-[#E74C3C]">{user.webhookToken || 'dev-token'}</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-bold text-gray-800 flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-[#E74C3C] shrink-0" />
+              <span>Webhook 会员 · Base 主网 USDC</span>
+            </div>
+            <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+              {user.isPaid
+                ? `当前方案：${user.subscription?.planName || '付费会员'} · 到期时间 ${new Date(
+                    user.subscription.expiresAt
+                  ).toLocaleDateString('zh-CN')}`
+                : 'Webhook 仅限付费会员使用，通过 Base 主网 USDC.transfer 链上核验开通。'}
+            </p>
           </div>
           <button
             type="button"
-            onClick={handleCopyToken}
-            className="px-2 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-sans font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
+            onClick={() => setCheckoutOpen(true)}
+            className="px-3 py-1.5 rounded-xl bg-[#C83E2F] hover:bg-[#AE3427] text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
           >
-            {copiedToken ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedToken ? '已复制' : '复制Token'}</span>
+            {user.isPaid ? '叠加续费' : '立即开通'}
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={handleCopyUserCurl}
-          className="w-full py-2 px-3 rounded-xl bg-red-50/70 hover:bg-red-50 text-[#E74C3C] font-bold text-[11px] border border-red-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
-        >
-          {copiedCurl ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
-          <span>复制当前用户的专属 cURL 外部调用命令</span>
-        </button>
       </div>
+
+      {/* 专属 Webhook 配置卡片（仅付费用户解锁） */}
+      <div className="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-bold text-gray-800 flex items-center gap-1.5">
+            {user.isPaid ? (
+              <KeyRound className="w-3.5 h-3.5 text-[#E74C3C]" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 text-slate-500" />
+            )}
+            <span>我的专属 Webhook 凭证</span>
+          </span>
+          {user.isPaid ? (
+            <button
+              type="button"
+              disabled={rotatingToken}
+              onClick={handleRotateToken}
+              className="text-[11px] text-slate-600 hover:text-[#C83E2F] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3 h-3 ${rotatingToken ? 'animate-spin' : ''}`} />
+              <span>重置 Token</span>
+            </button>
+          ) : (
+            <span className="text-[10px] text-amber-700 font-semibold whitespace-nowrap">需付费开通</span>
+          )}
+        </div>
+
+        {user.isPaid ? (
+          <>
+            <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between font-mono text-[11px] text-gray-700 gap-2">
+              <div className="truncate min-w-0">
+                <span className="text-gray-400 select-none">X-Webhook-Token: </span>
+                <span className="font-bold text-[#E74C3C]">{user.webhookToken}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyToken}
+                className="px-2 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 font-sans font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {copiedToken ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedToken ? '已复制' : '复制Token'}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyUserCurl}
+              className="w-full py-2 px-3 rounded-xl bg-red-50/70 hover:bg-red-50 text-[#E74C3C] font-bold text-[11px] border border-red-200 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            >
+              {copiedCurl ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>复制当前用户的专属 cURL 外部调用命令</span>
+            </button>
+          </>
+        ) : (
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              当前账户尚未开通付费会员，专属 Webhook 鉴权 Token 与 /webhook 接收接口已锁定。
+            </p>
+            <button
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>通过 Base 主网 USDC 开通解锁</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 桌面创建图标与开机画面管理卡片 */}
+      <PWAInstallButton pwa={pwa} variant="card" onReplaySplash={onReplaySplash} />
 
       {/* 音频与静音偏好设置 */}
       {renderSoundPreviewCard()}
 
-      {/* 账户安全与操作 */}
+      {/* 账户操作 */}
       <div className="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-1">
-        <button
-          type="button"
-          onClick={() => handleOpenAuth('forgot')}
-          className="w-full py-2.5 px-3 rounded-xl hover:bg-gray-50 flex items-center justify-between text-gray-700 transition cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-gray-500" />
-            <span className="font-bold">修改/重置登录密码</span>
-          </div>
-          <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
-        </button>
 
         {confirmLogout ? (
           <div className="w-full py-2 px-3 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between animate-fade-in">
@@ -571,6 +650,16 @@ export default function UserProfile({
           </button>
         )}
       </div>
+
+      <UsdcCheckoutModal
+        isOpen={checkoutOpen}
+        onClose={() => setCheckoutOpen(false)}
+        currentUser={user}
+        onOpenLogin={() => handleOpenAuth('login')}
+        onSuccess={() => {
+          fetchCurrentUser();
+        }}
+      />
     </div>
   );
 }

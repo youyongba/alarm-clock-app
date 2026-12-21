@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source ".";
 
 /**
  * 全局自定义优雅滚动条 (Tomato Aesthetic Modern Scrollbar)

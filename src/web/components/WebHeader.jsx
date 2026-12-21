@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Smartphone, LogIn, UserPlus } from 'lucide-react';
+import { Smartphone, LogIn, ShieldCheck } from 'lucide-react';
 
 /**
  * Web / PC 控制台顶部导航栏模块
@@ -12,15 +12,15 @@ import { Smartphone, LogIn, UserPlus } from 'lucide-react';
  * @param {object} props.serverStatus 服务端状态
  * @param {object | null} props.currentUser 当前登录用户
  * @param {() => void} props.onOpenLogin 打开登录
- * @param {() => void} props.onOpenRegister 打开注册
  * @param {() => void} [props.onSwitchToMobile] 切换到移动端
+ * @param {() => void} [props.onOpenAdmin] 打开后台管理页
  */
 export default function WebHeader({
   serverStatus,
   currentUser,
   onOpenLogin,
-  onOpenRegister,
   onSwitchToMobile,
+  onOpenAdmin,
 }) {
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-40 shadow-xs">
@@ -60,12 +60,24 @@ export default function WebHeader({
         </div>
 
         {/* 右侧操作与用户状态 */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              title="进入后台管理系统 (admin 登录)"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#E74C3C]" />
+              <span>后台管理</span>
+            </button>
+          )}
+
           {onSwitchToMobile && (
             <button
               type="button"
               onClick={onSwitchToMobile}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 active:scale-95 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 active:scale-95 transition cursor-pointer whitespace-nowrap"
               title="切换到移动端体验 (手机版页面)"
             >
               <Smartphone className="w-3.5 h-3.5 text-gray-600" />
@@ -83,22 +95,14 @@ export default function WebHeader({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 pl-2 border-l border-gray-200">
+            <div className="flex items-center pl-2 border-l border-gray-200">
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-white bg-[#C83E2F] hover:bg-[#AE3427] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>登录</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenRegister}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#E74C3C] hover:bg-[#C0392B] shadow-sm shadow-red-500/20 active:scale-95 transition cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>注册</span>
               </button>
             </div>
           )}

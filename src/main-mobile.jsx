@@ -4,10 +4,10 @@
  */
 
 import { createRoot } from 'react-dom/client';
-import MobileApp from './mobile/MobileApp.jsx';
+import MobilePage from './pages/mobile/index.jsx';
 import './index.css';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
-  createRoot(rootEl).render(<MobileApp />);
+  createRoot(rootEl).render(<MobilePage />);
 }

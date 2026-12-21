@@ -82,6 +82,23 @@ test('createWebhookManagerRouter handles status and trigger endpoints', () => {
   );
   assert.equal(statusResult.ok, true);
   assert.equal(typeof statusResult.clientsCount, 'number');
+  assert.equal(statusResult.clientsOnline, statusResult.clientsCount);
+  assert.ok(Array.isArray(statusResult.activeClients));
+  assert.ok(Array.isArray(statusResult.clients));
+
+  // Test pingClients
+  let pingResult = null;
+  router.pingClients(
+    {},
+    {
+      json: (data) => {
+        pingResult = data;
+      },
+    }
+  );
+  assert.equal(pingResult.ok, true);
+  assert.equal(pingResult.notified, 3);
+  assert.equal(pingResult.pingedClients, 3);
 
   // Test testTrigger
   let triggerResult = null;
@@ -104,5 +121,87 @@ test('createWebhookManagerRouter handles status and trigger endpoints', () => {
 
   assert.equal(triggerResult.ok, true);
   assert.equal(triggerResult.clientsNotified, 3);
-  assert.equal(broadcastCount, 1);
+  assert.equal(broadcastCount, 2);
+});
+
+test('createWebhookManagerRouter hides tokens in getStatus and enforces paid-only testTrigger when resolveAuthUser is configured', () => {
+  const broadcasts = [];
+  const gatedRouter = createWebhookManagerRouter(
+    (payload) => {
+      broadcasts.push(payload);
+      return 1;
+    },
+    {
+      resolveAuthUser: (req) => {
+        if (req.headers?.authorization === 'Bearer paid') {
+          return { user: { uid: 'u_paid', isPaid: true } };
+        }
+        if (req.headers?.authorization === 'Bearer free') {
+          return { user: { uid: 'u_free', isPaid: false } };
+        }
+        return { errorStatus: 401, errorMessage: '请先登录' };
+      },
+    }
+  );
+
+  // getStatus never exposes defaultToken or serverToken
+  let st = null;
+  gatedRouter.getStatus(
+    { headers: { authorization: 'Bearer free' } },
+    { json: (d) => (st = d) }
+  );
+  assert.equal(st.paidOnly, true);
+  assert.equal(st.viewerPaid, false);
+  assert.equal(st.defaultToken, undefined);
+  assert.equal(st.serverToken, undefined);
+
+  // Unauthenticated trigger -> 401
+  let code = 200;
+  let unauthBody = null;
+  gatedRouter.testTrigger(
+    { headers: {}, body: { message: 'hello' } },
+    {
+      status(c) {
+        code = c;
+        return this;
+      },
+      json: (d) => (unauthBody = d),
+    }
+  );
+  assert.equal(code, 401);
+  assert.equal(unauthBody.code, 'AUTH_REQUIRED');
+
+  // Unpaid user trigger -> 403 PAYMENT_REQUIRED
+  code = 200;
+  let freeBody = null;
+  gatedRouter.testTrigger(
+    { headers: { authorization: 'Bearer free' }, body: { message: 'hello' } },
+    {
+      status(c) {
+        code = c;
+        return this;
+      },
+      json: (d) => (freeBody = d),
+    }
+  );
+  assert.equal(code, 403);
+  assert.equal(freeBody.code, 'PAYMENT_REQUIRED');
+  assert.equal(broadcasts.length, 0);
+
+  // Paid user trigger -> 200
+  code = 200;
+  let paidBody = null;
+  gatedRouter.testTrigger(
+    { headers: { authorization: 'Bearer paid' }, body: { message: 'paid ring' } },
+    {
+      status(c) {
+        code = c;
+        return this;
+      },
+      json: (d) => (paidBody = d),
+    }
+  );
+  assert.equal(code, 200);
+  assert.equal(paidBody.ok, true);
+  assert.equal(broadcasts.length, 1);
 });

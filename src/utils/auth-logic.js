@@ -4,31 +4,61 @@
  */
 
 /**
- * 用户鉴权、邮箱校验与密码重置核心算法（纯 JavaScript）
+ * 用户鉴权、账号与密码校验核心工具（纯 JavaScript）
+ * 支持用户名或邮箱作为登录账号，配合 RSA-OAEP 加密传输与首次登录自动注册
  */
 
+import { createDefaultSubscription } from './billing-logic.js';
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9._@+\-\u4e00-\u9fa5]{2,64}$/;
+export const MAX_PASSWORD_BYTES = 128;
+
 /**
- * 校验邮箱格式合法性
- * @param {string} email
- * @returns {boolean}
+ * 规范化登录用户名（去除首尾空格并转为小写，用于唯一索引与比对）
+ * @param {string} username
+ * @returns {string}
  */
-export function isValidEmail(email) {
-  if (!email || typeof email !== 'string') return false;
-  const trimmed = email.trim();
-  if (trimmed.length < 5 || trimmed.length > 100) return false;
-  // 标准邮箱正则
-  const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-  return emailRegex.test(trimmed);
+export function normalizeUsername(username) {
+  if (typeof username !== 'string') return '';
+  return username.trim().toLowerCase();
 }
 
 /**
- * 校验密码强度（至少 6 位，最多 64 位）
+ * 校验用户名格式（2-64 位，支持字母、数字、中文及 ._@+-，不含空白字符）
+ * @param {string} username
+ * @returns {{ valid: boolean, message?: string }}
+ */
+export function validateUsername(username) {
+  if (!username || typeof username !== 'string') {
+    return { valid: false, message: '请输入用户名' };
+  }
+  const trimmed = username.trim();
+  if (!trimmed) {
+    return { valid: false, message: '请输入用户名' };
+  }
+  if (/\s/.test(trimmed)) {
+    return { valid: false, message: '用户名不能包含空格' };
+  }
+  if (trimmed.length < 2) {
+    return { valid: false, message: '用户名长度不能少于 2 位' };
+  }
+  if (trimmed.length > 64) {
+    return { valid: false, message: '用户名长度不能超过 64 位' };
+  }
+  if (!USERNAME_PATTERN.test(trimmed)) {
+    return { valid: false, message: '用户名仅支持中文、字母、数字及 ._@+-' };
+  }
+  return { valid: true };
+}
+
+/**
+ * 校验密码强度（6-64 个字符，且 UTF-8 字节长度不超过 128 字节以适配 RSA-OAEP-256 载荷上限）
  * @param {string} password
  * @returns {{ valid: boolean, message?: string }}
  */
 export function validatePassword(password) {
   if (!password || typeof password !== 'string') {
-    return { valid: false, message: '密码不能为空' };
+    return { valid: false, message: '请输入密码' };
   }
   if (password.length < 6) {
     return { valid: false, message: '密码长度不能少于 6 位' };
@@ -36,40 +66,22 @@ export function validatePassword(password) {
   if (password.length > 64) {
     return { valid: false, message: '密码长度不能超过 64 位' };
   }
+  const byteLength = new TextEncoder().encode(password).length;
+  if (byteLength > MAX_PASSWORD_BYTES) {
+    return { valid: false, message: '密码内容过长，请控制在 128 字节以内' };
+  }
   return { valid: true };
 }
 
 /**
- * 生成 6 位纯数字验证码
- * @returns {string}
- */
-export function generateVerificationCode() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
-}
-
-/**
- * 校验验证码有效性与过期时间
- * @param {string} inputCode 用户输入的验证码
- * @param {string} storedCode 服务端存储的真实验证码
- * @param {number} codeCreatedAt 验证码生成时间戳
- * @param {number} ttlMs 有效期毫秒数（默认 10 分钟）
+ * 校验用户名密码登录表单
+ * @param {{ username?: string, password?: string }} params
  * @returns {{ valid: boolean, message?: string }}
  */
-export function verifyCode(inputCode, storedCode, codeCreatedAt, ttlMs = 10 * 60 * 1000) {
-  if (!inputCode || typeof inputCode !== 'string') {
-    return { valid: false, message: '请输入验证码' };
-  }
-  if (!storedCode || typeof storedCode !== 'string') {
-    return { valid: false, message: '尚未发送验证码或验证码已失效' };
-  }
-  const now = Date.now();
-  if (now - codeCreatedAt > ttlMs) {
-    return { valid: false, message: '验证码已过期，请重新获取' };
-  }
-  if (inputCode.trim() !== storedCode.trim()) {
-    return { valid: false, message: '验证码不正确，请重新核对' };
-  }
-  return { valid: true };
+export function validateLoginForm({ username = '', password = '' } = {}) {
+  const userCheck = validateUsername(username);
+  if (!userCheck.valid) return userCheck;
+  return validatePassword(password);
 }
 
 /**
@@ -101,17 +113,21 @@ export const AVATAR_PRESETS = [
  * @returns {object}
  */
 export function createDefaultUser(params = {}) {
-  const email = params.email || 'user@tomato.com';
-  const nickname = params.nickname || email.split('@')[0] || '番茄客';
+  const rawAccount = String(params.username || params.email || 'user').trim();
+  const normalizedAccount = rawAccount.toLowerCase();
+  const defaultNickname = rawAccount.includes('@') ? rawAccount.split('@')[0] : rawAccount;
+  const nickname = String(params.nickname || defaultNickname || '用户').trim().slice(0, 30);
   const now = Date.now();
 
   return {
     uid: params.uid || generateUserId(),
-    email: email.trim().toLowerCase(),
-    nickname: nickname.trim(),
+    username: normalizedAccount,
+    email: normalizedAccount,
+    nickname,
     avatar: params.avatar || '🍅',
     avatarId: params.avatarId || 'tomato_1',
     webhookToken: params.webhookToken || 'dev-token',
+    subscription: createDefaultSubscription(params.subscription),
     createdAt: params.createdAt || now,
     lastLoginAt: now,
     settings: {

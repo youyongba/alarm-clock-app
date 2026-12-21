@@ -62,6 +62,26 @@ export function unregisterClient(ws) {
 }
 
 /**
+ * 根据客户端 ID 强制断开连接
+ * @param {string} clientId
+ * @returns {boolean}
+ */
+export function disconnectClientById(clientId) {
+  for (const [ws, meta] of clientsMap.entries()) {
+    if (meta.id === clientId) {
+      clientsMap.delete(ws);
+      try {
+        ws.close(4001, 'Disconnected by admin');
+      } catch {
+        // ignore close error
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 获取当前所有已连接客户端信息列表（去除不可序列化的 ws 实例）
  * @returns {Array<object>}
  */
@@ -72,7 +92,9 @@ export function getActiveClientsList() {
     list.push({
       id: meta.id,
       ip: meta.ip,
+      remoteIp: meta.ip,
       platform: meta.platform,
+      userAgent: meta.userAgent,
       server: meta.server,
       connectedAt: meta.connectedAt,
       onlineDurationSec: Math.floor((now - meta.connectedAt) / 1000),
@@ -115,33 +137,78 @@ export function clearWebhookLogs() {
 /**
  * 创建综合 Webhook 管理路由处理器
  * @param {(data: object) => number} broadcastFn 全局广播函数
+ * @param {{ resolveAuthUser?: (req: any) => { user?: object, errorStatus?: number, errorMessage?: string }, onBroadcastSuccess?: (user: object) => void }} [options]
  */
-export function createWebhookManagerRouter(broadcastFn) {
+export function createWebhookManagerRouter(broadcastFn, options = {}) {
+  const { resolveAuthUser = null, onBroadcastSuccess = null } = options;
+
   return {
     /**
      * GET /api/webhook/status
-     * 获取 Webhook 服务器实时连接数、客户端列表、去重数及日志
+     * 获取 Webhook 服务器实时连接数、客户端列表、去重数及日志（不泄露任何用户的 Webhook Token）
      */
     getStatus(req, res) {
       const activeClients = getActiveClientsList();
+      let viewerPaid = false;
+      if (typeof resolveAuthUser === 'function') {
+        const auth = resolveAuthUser(req);
+        viewerPaid = Boolean(auth?.user?.isPaid);
+      }
+
       res.json({
         ok: true,
         clientsCount: activeClients.length,
+        clientsOnline: activeClients.length,
         activeClients,
+        clients: activeClients,
         dedupSize: deduplicator.size,
+        dedupCacheCount: deduplicator.size,
         totalLogsCount: webhookLogs.length,
+        historyCount: webhookLogs.length,
         recentLogs: webhookLogs.slice(0, 30),
-        defaultToken: process.env.WEBHOOK_TOKEN || 'dev-token',
+        paidOnly: true,
+        viewerPaid,
         timestamp: Date.now(),
       });
     },
 
     /**
      * POST /api/webhook/test-trigger
-     * 从 PC 控制台手动测试触发 Webhook 响铃
+     * 从 PC 控制台手动测试触发 Webhook 响铃（仅限已登录且付费的会员）
      */
     testTrigger(req, res) {
       try {
+        let authedUser = null;
+        if (typeof resolveAuthUser === 'function') {
+          const auth = resolveAuthUser(req);
+          if (!auth || auth.errorStatus || !auth.user) {
+            return res.status(auth?.errorStatus || 401).json({
+              ok: false,
+              code: 'AUTH_REQUIRED',
+              message: auth?.errorMessage || '请先登录账号后再使用模拟触发功能',
+            });
+          }
+          if (!auth.user.isPaid) {
+            recordWebhookLog({
+              eventId: 'payment-required-simulator',
+              source: 'PC 控制台',
+              message: '未付费账号尝试模拟触发 Webhook 被拦截',
+              durationMs: 0,
+              sound: 'none',
+              clientsNotified: 0,
+              isDuplicate: false,
+              status: 'payment_required',
+              clientIp: req.ip || '127.0.0.1',
+            });
+            return res.status(403).json({
+              ok: false,
+              code: 'PAYMENT_REQUIRED',
+              message: 'Webhook 模拟与接收功能仅限付费会员使用，请先通过 Base 主网 USDC 订阅开通',
+            });
+          }
+          authedUser = auth.user;
+        }
+
         const body = req.body || {};
         const eventId = body.eventId || `pc-test-${Date.now().toString().slice(-6)}`;
         const message = body.message || 'PC 控制台手动测试响铃';
@@ -189,6 +256,13 @@ export function createWebhookManagerRouter(broadcastFn) {
         };
 
         const notifiedCount = typeof broadcastFn === 'function' ? broadcastFn(broadcastPayload) : 0;
+        if (authedUser && typeof onBroadcastSuccess === 'function') {
+          try {
+            onBroadcastSuccess(authedUser);
+          } catch {
+            // ignore stats callback error
+          }
+        }
 
         recordWebhookLog({
           eventId,
@@ -231,7 +305,12 @@ export function createWebhookManagerRouter(broadcastFn) {
     pingClients(req, res) {
       const pingData = { type: 'ping', timestamp: Date.now(), source: 'PC 控制台' };
       const count = typeof broadcastFn === 'function' ? broadcastFn(pingData) : 0;
-      res.json({ ok: true, message: `已向 ${count} 台在线客户端发送心跳测试包`, notified: count });
+      res.json({
+        ok: true,
+        message: `已向 ${count} 台在线客户端发送心跳测试包`,
+        notified: count,
+        pingedClients: count,
+      });
     },
   };
 }

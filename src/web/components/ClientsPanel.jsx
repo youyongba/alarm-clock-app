@@ -14,22 +14,35 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import Taro from '@tarojs/taro';
+import { apiUrl } from '@/services/api.js';
 
 /**
  * 实时在线 WebSocket 客户端监控与心跳测试面板
  * @param {object} props
  * @param {object} props.serverStatus 服务端状态信息
+ * @param {object | null} [props.currentUser] 当前登录用户
  * @param {() => void} props.onRefresh 刷新列表
  * @param {() => void} [props.onOpenApp] 打开移动端建立连接
+ * @param {() => void} [props.onOpenLogin] 打开登录弹窗
+ * @param {() => void} [props.onOpenCheckout] 打开付费开通弹窗
  */
-export default function ClientsPanel({ serverStatus, onRefresh, onOpenApp }) {
+export default function ClientsPanel({
+  serverStatus,
+  currentUser = null,
+  onRefresh,
+  onOpenApp,
+  onOpenLogin,
+  onOpenCheckout,
+}) {
   const [isPinging, setIsPinging] = useState(false);
   const clients = serverStatus?.clients || [];
+  const isPaid = Boolean(currentUser?.isPaid);
+  const remainingDays = currentUser?.subscriptionSummary?.remainingDays || 0;
 
   const handlePingClients = async () => {
     setIsPinging(true);
     try {
-      const res = await fetch('/api/webhook/ping-clients', { method: 'POST' });
+      const res = await fetch(apiUrl('/api/webhook/ping-clients'), { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         Taro.showToast({
@@ -51,24 +64,24 @@ export default function ClientsPanel({ serverStatus, onRefresh, onOpenApp }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            <p className="text-xs font-semibold text-gray-500 tracking-wide">
               在线 WebSocket 客户端
             </p>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">
+            <h3 className="text-2xl font-black text-gray-900 mt-1 tabular-nums">
               {serverStatus?.clientsOnline ?? 0} 台设备
             </h3>
           </div>
           <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <Radio className="w-6 h-6 animate-pulse" />
+            <Radio className="w-6 h-6" />
           </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            <p className="text-xs font-semibold text-gray-500 tracking-wide">
               历史 Webhook 广播
             </p>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">
+            <h3 className="text-2xl font-black text-gray-900 mt-1 tabular-nums">
               {serverStatus?.historyCount ?? 0} 次处理
             </h3>
           </div>
@@ -79,10 +92,10 @@ export default function ClientsPanel({ serverStatus, onRefresh, onOpenApp }) {
 
         <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            <p className="text-xs font-semibold text-gray-500 tracking-wide">
               幂等去重防重复缓存
             </p>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">
+            <h3 className="text-2xl font-black text-gray-900 mt-1 tabular-nums">
               {serverStatus?.dedupCacheCount ?? 0} 条记录
             </h3>
           </div>
@@ -91,16 +104,55 @@ export default function ClientsPanel({ serverStatus, onRefresh, onOpenApp }) {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              当前生效 Token
+        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-gray-500 tracking-wide">
+              Webhook 会员权限
             </p>
-            <h3 className="text-sm font-mono font-bold text-gray-800 mt-1.5 truncate max-w-[150px]">
-              {serverStatus?.serverToken || 'dev-token'}
-            </h3>
+            {!currentUser ? (
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-sm font-bold text-gray-900">需登录后开通</span>
+                {onOpenLogin && (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="text-xs font-semibold text-[#C83E2F] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    登录
+                  </button>
+                )}
+              </div>
+            ) : isPaid ? (
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-sm font-bold text-emerald-700 tabular-nums">
+                  已开通 · {remainingDays} 天
+                </span>
+                {onOpenCheckout && (
+                  <button
+                    type="button"
+                    onClick={onOpenCheckout}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline cursor-pointer whitespace-nowrap"
+                  >
+                    续费
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-sm font-bold text-amber-700">免费版（未解锁）</span>
+                {onOpenCheckout && (
+                  <button
+                    type="button"
+                    onClick={onOpenCheckout}
+                    className="text-xs font-semibold text-[#C83E2F] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    USDC 开通
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <AlertCircle className="w-6 h-6" />
           </div>
         </div>

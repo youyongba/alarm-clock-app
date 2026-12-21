@@ -5,8 +5,10 @@
 
 /**
  * WebSocket 管理服务
- * 负责与后端 /ws 建立持久连接，并在断线时执行指数退避重连（最大 10 秒）
+ * 负责与共享后端 /ws 建立持久连接，并在断线时执行指数退避重连（最大 10 秒）
  */
+
+import { getSharedWsUrl } from '@/services/api.js';
 
 let ws = null;
 let reconnectTimer = null;
@@ -24,16 +26,12 @@ const messageListeners = new Set();
 let connectionStatus = 'disconnected';
 
 /**
- * 获取当前的默认 WebSocket 服务端地址
- * 优先连接 3001 端口，如果处于非标准端口或反向代理环境，支持自适应
+ * 获取共享后端的默认 WebSocket 服务端地址
+ * 支持 VITE_WS_URL、VITE_API_BASE_URL 跨源直连以及 Vite/Nginx 同源代理
  * @returns {string}
  */
 export function getDefaultWsUrl() {
-  if (typeof window === 'undefined') return 'ws://localhost:3000/ws';
-  const isHttps = window.location.protocol === 'https:';
-  const protocol = isHttps ? 'wss:' : 'ws:';
-  const host = window.location.host || 'localhost:3000';
-  return `${protocol}//${host}/ws`;
+  return getSharedWsUrl();
 }
 
 let targetWsUrl = getDefaultWsUrl();
@@ -124,16 +122,6 @@ export function connectWebSocket() {
 
     ws.onerror = (err) => {
       console.error('❌ [WebSocket] 连接错误:', err);
-      // 如果 3001 连接失败且当前处于 localhost:3000，尝试自动回退到当前 host
-      if (
-        targetWsUrl.includes(':3001') &&
-        window.location.port === '3000' &&
-        currentRetryDelay === 1000
-      ) {
-        console.log('🔄 [WebSocket] 3001 暂无响应，尝试当前应用 host 连接...');
-        const fallbackUrl = `ws://${window.location.host}/ws`;
-        targetWsUrl = fallbackUrl;
-      }
     };
   } catch (e) {
     console.error('❌ [WebSocket] 创建连接失败:', e);

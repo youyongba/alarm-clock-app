@@ -5,18 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "dev:all": "node server.js",
-    "dev:mobile": "VITE_APP_MODE=mobile node server.js",
-    "dev:web": "VITE_APP_MODE=web node server.js",
-    "dev:pc": "VITE_APP_MODE=web node server.js",
+    "dev:web-backend": "node server/server-web.js",
+    "dev:web": "node server/server-web.js",
+    "dev:app": "vite --config mobile/vite.config.js --port 3002",
+    "dev:mobile": "vite --config mobile/vite.config.js --port 3002",
     "build": "vite build",
-    "build:mobile": "VITE_APP_MODE=mobile vite build",
     "build:web": "VITE_APP_MODE=web vite build",
+    "build:app": "vite build --config mobile/vite.config.js",
+    "build:mobile": "vite build --config mobile/vite.config.js",
     "start": "node server.js",
-    "start:mobile": "node server/server-mobile.js",
-    "start:web": "node server/server-web.js",
-    "start:pc": "node server/server-web.js",
-    "server": "node server/index.js",
+    "start:web-backend": "NODE_ENV=production node server/server-web.js",
+    "start:web": "NODE_ENV=production node server/server-web.js",
+    "start:app": "NODE_ENV=production APP_PORT=3002 node server/server-app.js",
+    "start:mobile": "NODE_ENV=production APP_PORT=3002 node server/server-mobile.js",
+    "server": "node server/server-web.js",
+    "server:backend-web": "node server/server-web.js",
+    "server:app": "node server/server-app.js",
     "preview": "vite preview",
     "test": "node --test src/utils/*.test.js server/*.test.js",
     "lint": "tsc --noEmit"
@@ -26,11 +30,13 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.1",
+    "@walletconnect/ethereum-provider": "^2.26.2",
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "sass": "^1.107.1",
@@ -38,6 +44,7 @@
     "ws": "^8.22.1"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -46,6 +53,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

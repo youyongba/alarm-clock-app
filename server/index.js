@@ -7,8 +7,16 @@ import express from 'express';
 import cors from 'cors';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createWebhookHandler } from './webhook.js';
-import { createAuthRouter } from './auth.js';
+import { mountWebhookRoutes } from './webhook.js';
+import {
+  createAuthRouter,
+  mountAuthRoutes,
+  resolveSerializedUserFromRequest,
+  resolveWebhookEntitlementByToken,
+  incrementUserWebhookRingCount,
+} from './auth.js';
+import { createBillingService, createBillingRouter, mountBillingRoutes } from './billing.js';
+import { createAdminRouter, mountAdminRoutes } from './admin.js';
 import {
   registerClient,
   unregisterClient,
@@ -19,7 +27,7 @@ const app = express();
 
 // 允许跨域请求，方便 Taro H5、开发预览以及外部调用
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
 // 创建 HTTP 服务器与 WebSocket 服务器
 const server = http.createServer(app);
@@ -58,28 +66,31 @@ app.get('/health', (req, res) => {
   });
 });
 
-// 注册 Webhook 接口
-app.post('/webhook/ring', createWebhookHandler(broadcast));
+// 注册 Webhook 接口（严格要求付费会员专属 Token）
+mountWebhookRoutes(app, broadcast, {
+  resolveWebhookEntitlement: resolveWebhookEntitlementByToken,
+  onBroadcastSuccess: (user) => incrementUserWebhookRingCount(user?.uid),
+});
 
 // 注册 Webhook 客户端与连接管理路由
-const webhookManager = createWebhookManagerRouter(broadcast);
+const webhookManager = createWebhookManagerRouter(broadcast, {
+  resolveAuthUser: resolveSerializedUserFromRequest,
+  onBroadcastSuccess: (user) => incrementUserWebhookRingCount(user?.uid),
+});
 app.get('/api/webhook/status', (req, res) => webhookManager.getStatus(req, res));
 app.post('/api/webhook/test-trigger', (req, res) => webhookManager.testTrigger(req, res));
 app.post('/api/webhook/clear-logs', (req, res) => webhookManager.clearLogs(req, res));
 app.delete('/api/webhook/logs', (req, res) => webhookManager.clearLogs(req, res));
 app.post('/api/webhook/ping-clients', (req, res) => webhookManager.pingClients(req, res));
 
-// 注册用户认证 API
+// 注册用户认证、Base USDC 计费与后台管理 API
+const billingService = createBillingService();
+const billingRouter = createBillingRouter(billingService);
 const authRouter = createAuthRouter();
-app.post('/api/auth/register', (req, res) => authRouter.register(req, res));
-app.post('/api/auth/login', (req, res) => authRouter.login(req, res));
-app.post('/api/auth/send-code', (req, res) => authRouter.sendCode(req, res));
-app.post('/api/auth/login-with-code', (req, res) => authRouter.loginWithCode(req, res));
-app.post('/api/auth/forgot-password', (req, res) => authRouter.forgotPassword(req, res));
-app.post('/api/auth/reset-password', (req, res) => authRouter.resetPassword(req, res));
-app.get('/api/auth/me', (req, res) => authRouter.getMe(req, res));
-app.post('/api/auth/update-profile', (req, res) => authRouter.updateProfile(req, res));
-app.post('/api/auth/logout', (req, res) => authRouter.logout(req, res));
+const adminRouter = createAdminRouter({ broadcastFn: broadcast, billingService });
+mountAuthRoutes(app, authRouter);
+mountBillingRoutes(app, billingRouter);
+mountAdminRoutes(app, adminRouter);
 
 // WebSocket 连接生命周期管理
 wss.on('connection', (ws, req) => {
@@ -148,8 +159,8 @@ if (isDirectRun) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`🍅 [Pomodoro Webhook Server] 正在监听端口: http://0.0.0.0:${PORT}`);
     console.log(`   - 健康检查: http://localhost:${PORT}/health`);
-    console.log(`   - Webhook 接口: POST http://localhost:${PORT}/webhook/ring`);
+    console.log(`   - Webhook 接口: POST http://localhost:${PORT}/webhook/ring | /webhook/tradingview`);
     console.log(`   - WebSocket 地址: ws://localhost:${PORT}/ws`);
-    console.log(`   - 默认 X-Webhook-Token: ${process.env.WEBHOOK_TOKEN || 'dev-token'}`);
+    console.log(`   - Webhook Token: ${process.env.WEBHOOK_TOKEN ? '已通过环境变量 WEBHOOK_TOKEN 配置' : '使用默认开发凭证'}`);
   });
 }
